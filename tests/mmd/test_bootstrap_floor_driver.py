@@ -21,7 +21,6 @@ from __future__ import annotations
 import importlib.util
 import json
 import re
-import subprocess
 import sys
 from pathlib import Path
 from types import ModuleType
@@ -35,6 +34,7 @@ from gcpsig.mmd import linear_mmd_squared
 from gcpsig.mmd.bootstrap import event_bootstrap_interval, event_bootstrap_statistics
 from gcpsig.paths.features import phi_weight
 from gcpsig.paths.signature import LOCKED_PHI_C_GRID
+from tests.audit.commit_map import file_at
 
 _ROOT = Path(__file__).resolve().parents[2]
 _PATH = _ROOT / "scripts" / "study1_bootstrap_floor.py"
@@ -55,16 +55,9 @@ bf = _load()
 
 def _pre_merge_module(tmp_path: Path) -> ModuleType:
     """``gcpsig.mmd.bootstrap`` as it stood at ``f2ffaa8b``, loaded under a name of its own."""
-    done = subprocess.run(
-        ["git", "-C", str(_ROOT), "show", f"{_PRE_MERGE}:src/gcpsig/mmd/bootstrap.py"],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    if done.returncode != 0:
-        pytest.skip(f"{_PRE_MERGE} is not in this checkout's history")
     path = tmp_path / "bootstrap_f2ffaa8b.py"
-    path.write_text(done.stdout, encoding="utf-8")
+    text = file_at(_PRE_MERGE, "src/gcpsig/mmd/bootstrap.py")
+    path.write_text(text, encoding="utf-8")
     spec = importlib.util.spec_from_file_location("bootstrap_f2ffaa8b", path)
     assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)

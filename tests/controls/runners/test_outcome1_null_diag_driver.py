@@ -43,6 +43,7 @@ import pytest
 from gcpsig.anomaly.enrichment import EventWindow
 from gcpsig.controls.phase4_control_run import MAIN_SET_START
 from tests._system_path import SYSTEM_PATH
+from tests.audit.commit_map import file_at
 
 _ROOT = Path(__file__).parents[3]
 _PATH = _ROOT / "scripts" / "study1_outcome1_null_diag.py"
@@ -977,16 +978,9 @@ def test_the_job_guards_the_driver_s_whole_import_graph() -> None:
 
 def test_the_pin_holds_this_driver_and_its_seed() -> None:
     (pin,) = _PIN.finditer(_JOB.read_text(encoding="utf-8"))
-    done = subprocess.run(
-        ["git", "-C", str(_ROOT), "show", f"{pin.group(1)}:scripts/study1_outcome1_null_diag.py"],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    if done.returncode != 0:
-        pytest.skip(f"the pin {pin.group(1)} is not in this checkout's history")
-    assert "SEED: Final[int] = 2026121141" in done.stdout
-    assert all(f'"{step}"' in done.stdout for step in ("count", "packs", "task", "compose"))
+    text = file_at(pin.group(1), "scripts/study1_outcome1_null_diag.py")
+    assert "SEED: Final[int] = 2026121141" in text
+    assert all(f'"{step}"' in text for step in ("count", "packs", "task", "compose"))
 
 
 class _Clone(SimpleNamespace):

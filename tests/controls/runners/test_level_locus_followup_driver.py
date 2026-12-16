@@ -30,6 +30,7 @@ from gcpsig.anomaly.enrichment import EventWindow
 from gcpsig.controls.runners import level_locus_followup as f
 from gcpsig.controls.runners._verdict import read_verdict_envelope
 from tests._system_path import SYSTEM_PATH
+from tests.audit.commit_map import file_at
 
 _ROOT = Path(__file__).resolve().parents[3]
 _SCRIPT = _ROOT / "scripts" / "study1_level_locus_followup.py"
@@ -507,21 +508,9 @@ class TestTheJob:
     def test_the_pin_holds_the_measurement(self) -> None:
         """The pinned commit's module carries this run's seed and plan, and its driver the steps."""
         (pin,) = _PIN.finditer(_JOB.read_text(encoding="utf-8"))
-
-        def at_pin(path: str) -> str:
-            done = subprocess.run(
-                ["git", "-C", str(_ROOT), "show", f"{pin.group(1)}:{path}"],
-                capture_output=True,
-                text=True,
-                check=False,
-            )
-            if done.returncode != 0:
-                pytest.skip(f"the pin {pin.group(1)} is not in this checkout's history")
-            return done.stdout
-
-        module = at_pin("src/gcpsig/controls/runners/level_locus_followup.py")
+        module = file_at(pin.group(1), "src/gcpsig/controls/runners/level_locus_followup.py")
         assert "SEED: Final[int] = 2026120501" in module
-        driver = at_pin("scripts/study1_level_locus_followup.py")
+        driver = file_at(pin.group(1), "scripts/study1_level_locus_followup.py")
         assert all(f'"{step}"' in driver for step in ("plan", "packs", "run", "summary"))
 
     def test_a_task_runs_its_replicate_under_the_memory_timer(self, pinned: PinnedJob) -> None:

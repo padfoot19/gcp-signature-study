@@ -46,6 +46,7 @@ from gcpsig.paths.polynomial_feature import feature_span
 from gcpsig.paths.window import centred_window_start
 from gcpsig.supervised import period_rule as pr
 from tests._system_path import SYSTEM_PATH
+from tests.audit.commit_map import commit_in_history, file_at
 
 _ROOT = Path(__file__).parents[3]
 _PATH = _ROOT / "scripts" / "study1_outcome1_joint.py"
@@ -891,20 +892,23 @@ def test_records_naming_no_full_commit_are_refused(
             driver.compose(records, plan)
 
 
-def test_the_pass_s_commit_holds_the_task_code_and_the_pin_s_parent_does_not() -> None:
+@pytest.fixture
+def task_code_here(monkeypatch: pytest.MonkeyPatch) -> None:
+    """``TASK_CODE`` by this repository's hash: unknown, every commit would be refused for that."""
+    monkeypatch.setattr(driver, "TASK_CODE", commit_in_history(driver.TASK_CODE))
+
+
+def test_the_pass_s_commit_holds_the_task_code_and_the_pin_s_parent_does_not(
+    task_code_here: None,
+) -> None:
     """Oracle: git's blobs in this checkout. The pilot and the 400 pass ran from a clone at
     ``49c97bac`` (the design note's Part 9.3), which added only the job and its tests to the pin;
     the pin's parent, ``c72e0f6c``, had no driver and the parity tree before its source seam."""
-    has = subprocess.run(
-        ["git", "-C", str(_ROOT), "cat-file", "-e", f"{driver.TASK_CODE}^{{commit}}"],
-        capture_output=True,
-        check=False,
-    )
-    if has.returncode != 0:
-        pytest.skip(f"{driver.TASK_CODE} is not in this checkout's history")
-    driver.check_task_code("49c97bacbb2819caeed0c4bba76cad9df9a5458a")
+    ran = commit_in_history("49c97bacbb2819caeed0c4bba76cad9df9a5458a")
+    parent = commit_in_history("c72e0f6c9d3826a1df09743c735870e5add5a777")
+    driver.check_task_code(ran)
     with pytest.raises(ValueError):
-        driver.check_task_code("c72e0f6c9d3826a1df09743c735870e5add5a777")
+        driver.check_task_code(parent)
 
 
 def test_records_off_the_plan_or_the_table_are_refused(
@@ -1183,18 +1187,13 @@ class TestTheJob:
 
     def test_the_pin_holds_this_driver_and_its_seed(self) -> None:
         (pin,) = _PIN.finditer(_JOB.read_text(encoding="utf-8"))
-        done = subprocess.run(
-            ["git", "-C", str(_ROOT), "show", f"{pin.group(1)}:scripts/study1_outcome1_joint.py"],
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-        if done.returncode != 0:
-            pytest.skip(f"the pin {pin.group(1)} is not in this checkout's history")
-        assert "SEED: Final[int] = 2026120741" in done.stdout
-        assert all(f'"{step}"' in done.stdout for step in ("plan", "packs", "task", "compose"))
+        text = file_at(pin.group(1), "scripts/study1_outcome1_joint.py")
+        assert "SEED: Final[int] = 2026120741" in text
+        assert all(f'"{step}"' in text for step in ("plan", "packs", "task", "compose"))
 
-    def test_the_compose_pin_differs_from_the_task_pin_only_in_what_compose_does(self) -> None:
+    def test_the_compose_pin_differs_from_the_task_pin_only_in_what_compose_does(
+        self, task_code_here: None
+    ) -> None:
         """Oracle: the two pinned commits' files, read from git and parsed here.
 
         ``src/`` and the six imported modules are the same blobs, so one clone can hold both pins.
@@ -1205,13 +1204,9 @@ class TestTheJob:
         """
         text = _JOB.read_text(encoding="utf-8")
         ((pin,), (comp,)) = (
-            [m.group(1) for m in _PIN.finditer(text)],
-            [m.group(1) for m in _COMPOSE.finditer(text)],
+            [commit_in_history(m.group(1)) for m in _PIN.finditer(text)],
+            [commit_in_history(m.group(1)) for m in _COMPOSE.finditer(text)],
         )
-        if _git_out("rev-parse", "--is-shallow-repository") != "false" or not _git_out(
-            "rev-parse", "--verify", "-q", f"{pin}^{{commit}}"
-        ):
-            pytest.skip("this checkout has no history to read the pins in")
         assert _git_rc("merge-base", "--is-ancestor", pin, comp) == 0
         imported = [f"scripts/{n}" for n in _IMPORTED[1:]]
         assert _git_rc("diff", "--quiet", pin, comp, "--", "src", *imported) == 0
@@ -1223,7 +1218,7 @@ class TestTheJob:
         assert {k for k in a.keys() | b.keys() if a.get(k) != b.get(k)} == _COMPOSE_ONLY
         assert _compose_reading(old) == _compose_reading(new)
         with pytest.raises(ValueError):
-            driver.check_task_code(_git_out("rev-parse", f"{comp}^{{commit}}"))
+            driver.check_task_code(comp)
 
     def test_a_task_runs_under_the_memory_timer(self, pinned: _PinnedJob) -> None:
         code, calls = pinned.run(STEP="run", PBS_ARRAY_INDEX="799")

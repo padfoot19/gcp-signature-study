@@ -10,10 +10,12 @@ from __future__ import annotations
 
 import re
 import subprocess
+from pathlib import Path
 
 import pytest
 
-from tests.audit.commit_map import ROOT, Row, commit_here, read_map
+from tests.audit import commit_map
+from tests.audit.commit_map import ROOT, Row, commit_here, commit_in_history, file_at, read_map
 
 _HASH = re.compile(r"[0-9a-f]{40}")
 
@@ -55,3 +57,49 @@ def test_a_shortened_old_hash_gives_its_commit_and_another_hash_itself() -> None
     assert commit_here("b" * 40, rows) == "b" * 40
     with pytest.raises(ValueError):
         commit_here("a", rows)
+
+
+#: The commit the bootstrap floor's measurement reads, by its hash before the split.
+_OLD = "f2ffaa8b"
+
+
+def test_an_old_hash_is_read_at_the_commit_that_stands_for_it() -> None:
+    (row,) = [r for r in read_map() if r.old.startswith(_OLD)]
+    assert commit_in_history(_OLD) == row.new
+    assert commit_in_history(row.new[:12]) == row.new
+    path = "src/gcpsig/mmd/bootstrap.py"
+    then = subprocess.run(
+        ["git", "-C", str(ROOT), "show", f"{row.new}:{path}"], check=True, capture_output=True
+    ).stdout
+    assert file_at(_OLD, path) == then.decode()
+    assert file_at(_OLD, path) != (ROOT / path).read_text(encoding="utf-8")
+
+
+def test_what_a_full_history_lacks_fails_and_does_not_skip() -> None:
+    commit_in_history(_OLD)  # skips here in a shallow checkout, where the next two cannot hold
+    either = (pytest.fail.Exception, pytest.skip.Exception)  # an uncaught skip would skip this test
+    with pytest.raises(either) as unknown:
+        commit_in_history("0" * 40)
+    with pytest.raises(either) as absent:
+        file_at(_OLD, "src/gcpsig/no_such_module.py")
+    assert (unknown.type, absent.type) == (pytest.fail.Exception, pytest.fail.Exception)
+
+
+def test_a_checkout_without_the_history_skips(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def git(*args: str) -> None:
+        who = ("-c", "user.name=t", "-c", "user.email=t@t")
+        subprocess.run(["git", *who, *args], check=True, capture_output=True)
+
+    full, shallow, bare = (tmp_path / n for n in ("full", "shallow", "no_repository"))
+    git("init", "-q", str(full))
+    for message in ("one", "two"):
+        git("-C", str(full), "commit", "-q", "--allow-empty", "-m", message)
+    git("clone", "-q", "--depth", "1", full.as_uri(), str(shallow))
+    bare.mkdir()
+    monkeypatch.setenv("GIT_CEILING_DIRECTORIES", str(tmp_path))
+    for root in (shallow, bare):
+        monkeypatch.setattr(commit_map, "ROOT", root)
+        with pytest.raises(pytest.skip.Exception):
+            commit_in_history("0" * 40)

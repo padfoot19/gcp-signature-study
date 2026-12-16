@@ -34,6 +34,7 @@ from gcpsig.controls.runners import period_reading as reading
 from gcpsig.controls.runners._verdict import VERDICT_SCHEMA_VERSION, read_verdict_envelope
 from gcpsig.controls.runners.event_set_calibration import CONTROL_ID as EVENT_SET_CONTROL_ID
 from tests._system_path import SYSTEM_PATH
+from tests.audit.commit_map import file_at
 from tests.controls.runners import reading_records
 from tests.controls.runners.period_registry import plant, registry_of
 
@@ -636,21 +637,9 @@ class TestThePilotsJob:
     def test_the_pin_holds_the_measurement_mode(self) -> None:
         """The pinned commit's module carries the pilot's seed and its driver the pilot's steps."""
         (pin,) = _PIN.finditer(_PILOT_JOB.read_text(encoding="utf-8"))
-
-        def at_pin(path: str) -> str:
-            done = subprocess.run(
-                ["git", "-C", str(_ROOT), "show", f"{pin.group(1)}:{path}"],
-                capture_output=True,
-                text=True,
-                check=False,
-            )
-            if done.returncode != 0:
-                pytest.skip(f"the pin {pin.group(1)} is not in this checkout's history")
-            return done.stdout
-
-        module = at_pin("src/gcpsig/controls/runners/period_reading.py")
+        module = file_at(pin.group(1), "src/gcpsig/controls/runners/period_reading.py")
         assert "MEASUREMENT_SEED: Final[int] = 2026120302" in module
-        driver = at_pin("scripts/study1_period_reading.py")
+        driver = file_at(pin.group(1), "scripts/study1_period_reading.py")
         assert all(f'"{step}"' in driver for step in ("measure-plan", "measure-run"))
 
     def test_a_task_runs_its_pilot_replicate_under_the_memory_timer(self, pilot: PinnedJob) -> None:

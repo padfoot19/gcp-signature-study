@@ -21,6 +21,7 @@ from pathlib import Path
 import pytest
 
 from tests._system_path import SYSTEM_PATH
+from tests.audit.commit_map import file_at
 
 _ROOT = Path(__file__).resolve().parents[2]
 _JOB = _ROOT / "scripts" / "hpc" / "calibration" / "study1_bootstrap_floor_vanda.pbs"
@@ -148,17 +149,10 @@ class TestThePin:
     def test_the_pinned_driver_carries_the_measurement(self) -> None:
         """The pin's driver holds this run's seed, grid and replicate count."""
         (pin,) = _PIN.findall(_JOB.read_text(encoding="utf-8"))
-        done = subprocess.run(
-            ["git", "-C", str(_ROOT), "show", f"{pin}:{_DRIVER}"],
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-        if done.returncode != 0:
-            pytest.skip(f"the pin {pin} is not in this checkout's history")
-        assert "SEED: Final[int] = 2026120901" in done.stdout
-        assert "N_GRID: Final[tuple[int, ...]] = (4, 5, 6, 7, 8, 10, 12, 20)" in done.stdout
-        assert "N_REPLICATES: Final[int] = replicates_for_cut(NOMINAL_TAIL)" in done.stdout
+        driver = file_at(pin, _DRIVER)
+        assert "SEED: Final[int] = 2026120901" in driver
+        assert "N_GRID: Final[tuple[int, ...]] = (4, 5, 6, 7, 8, 10, 12, 20)" in driver
+        assert "N_REPLICATES: Final[int] = replicates_for_cut(NOMINAL_TAIL)" in driver
 
     @pytest.mark.parametrize("rel", [_DRIVER, "src/gcpsig/__init__.py"])
     def test_code_moved_since_the_pin_runs_nothing(self, floor_job: FloorJob, rel: str) -> None:

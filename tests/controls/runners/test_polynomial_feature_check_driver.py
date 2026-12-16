@@ -48,6 +48,7 @@ from gcpsig.controls.runners.phase4_enrichment_control import (
 from gcpsig.controls.runners.power_sweep import _windows_from_trial_sums
 from gcpsig.paths import polynomial_feature as poly
 from gcpsig.paths.features import stack_window_features
+from tests.audit.commit_map import commit_here, commit_in_history, read_map
 
 _SCRIPT = Path(__file__).parents[3] / "scripts" / "study1_polynomial_feature_check.py"
 
@@ -693,8 +694,8 @@ def test_a_task_of_a_harness_the_run_does_not_run_is_refused_and_writes_nothing(
 # ---------------------------------------------------------------------------
 
 #: The first run's records' commit (Vanda job 1736497), and this branch's base.
-_FIRST_RUN = "5f68cdcfdf1d9418f28b2cd4866d493b46f39bfc"
-_BASE = "42860030e2c30f2b50dcb6de34f75ace0bc8d162"
+_FIRST_RUN = commit_here("5f68cdcfdf1d9418f28b2cd4866d493b46f39bfc", read_map())
+_BASE = commit_here("42860030e2c30f2b50dcb6de34f75ace0bc8d162", read_map())
 
 
 def _git(*args: str) -> str:
@@ -765,10 +766,7 @@ class TestTheSummaryReadsEachHarnessFromItsRun:
 def base_tree(tmp_path_factory: pytest.TempPathFactory) -> Path:
     """This branch's base, checked out from history: the code check's closure is taken there."""
     for commit in (_FIRST_RUN, _BASE):
-        if subprocess.run(
-            ["git", "-C", str(_ROOT), "cat-file", "-e", f"{commit}^{{commit}}"], check=False
-        ).returncode:
-            pytest.skip(f"{commit} is not in this clone's history")
+        commit_in_history(commit)
     archive = subprocess.run(
         ["git", "-C", str(_ROOT), "archive", "--format=tar", _BASE, "src", "scripts"],
         check=True,

@@ -34,6 +34,7 @@ import pytest
 from gcpsig.controls.runners.event_set_calibration import CONTROL_ID
 from gcpsig.paths.polynomial_feature import POLYNOMIAL_FEATURE_DIGEST
 from tests._system_path import SYSTEM_PATH
+from tests.audit.commit_map import file_at
 
 _ROOT = Path(__file__).resolve().parents[3]
 _SCRIPT = _ROOT / "scripts" / "study1_generator_routing.py"
@@ -919,21 +920,9 @@ class TestThePilotsJob:
     def test_the_pin_holds_the_measurement_mode(self) -> None:
         """The pinned commit's runner carries the pilot's seed and its driver the pilot's steps."""
         (pin,) = _PIN.finditer(_PILOT_JOB.read_text(encoding="utf-8"))
-
-        def at_pin(path: str) -> str:
-            done = subprocess.run(
-                ["git", "-C", str(_ROOT), "show", f"{pin.group(1)}:{path}"],
-                capture_output=True,
-                text=True,
-                check=False,
-            )
-            if done.returncode != 0:
-                pytest.skip(f"the pin {pin.group(1)} is not in this checkout's history")
-            return done.stdout
-
-        runner = at_pin("src/gcpsig/controls/runners/generator_routing.py")
+        runner = file_at(pin.group(1), "src/gcpsig/controls/runners/generator_routing.py")
         assert "MEASUREMENT_SEED: Final[int] = 2026120503" in runner
-        driver = at_pin("scripts/study1_generator_routing.py")
+        driver = file_at(pin.group(1), "scripts/study1_generator_routing.py")
         assert '"--measurement-seed"' in driver and '"audit"' in driver
 
     def test_the_tasks_are_two_replicates_of_each_arm(self) -> None:
