@@ -5,7 +5,7 @@
 **Date:** 2026-12-16
 **OSF DOI:** 10.17605/OSF.IO/Z8UCJ
 **Companion proposal:** `docs/proposal_v2.pdf` (binding specification)
-**Companion code:** https://github.com/padfoot19/gcp-signature-study. The registration commit R is `0ff8ad6ba30a9ffdba5a7b8c8bbab646f9c24409`. The calibration commit K is filed on OSF before any main-set file is read (Lock-in clause).
+**Companion code:** https://github.com/padfoot19/gcp-signature-study. The registration commit R is `0ff8ad6ba30a9ffdba5a7b8c8bbab646f9c24409`. The registration commit R′ is `b38e5a44fd57f19edd031f4855cd480ef166864a` (amendment 2026-12-18, first entry): R's code could not complete §6.8.2's lock-in control. It was filed on OSF as the registration's first update, on 2026-12-18. The calibration commit K is filed on OSF before any main-set file is read (Lock-in clause).
 
 ---
 
