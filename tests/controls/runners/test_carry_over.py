@@ -60,6 +60,9 @@ from tests.audit.rprime_history import (
 _CARRY_OVER = f"{SEVERITY_REFUSAL}: carry-over:"
 _LOCK_RECORD = f"{SEVERITY_REFUSAL}: lock record:"
 
+#: The file a second fix changes, which no verdict here imports.
+SECOND_FIX = "src/gcpsig/c.py"
+
 
 def _envelope(history: History, control_id: str, *, at: str, code: str, module: str) -> str:
     """A verdict written at ``at`` by a process that imported ``module`` as ``code`` holds it."""
@@ -306,6 +309,10 @@ class TestASecondFailure:
 def at_the_gate(world: World, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
     """The gate reading the scratch repository's header and git, as it reads the project's; the
     registered-values audit after K, not under test here, stood in. Returns ``config_path``."""
+    return _point_the_gate(world, monkeypatch, tmp_path)
+
+
+def _point_the_gate(world: World, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
     monkeypatch.setattr(aggregator, "_PREREG_PATH", world.history.prereg)
     monkeypatch.setattr(aggregator, "code_repository", lambda *_a, **_k: world.history.root)
     monkeypatch.setattr(aggregator, "load_registered", lambda _path: None)
@@ -471,3 +478,224 @@ class TestTheKStep:
         text = kstep.k_instructions(staged, tmp_path, world.history.r_prime, world.verdicts)
         assert "  keep.json: carried over" in text
         assert f"  hit.json: re-run; the files the fix changed under it: ['{FIXED}']" in text
+
+
+# ------------------------------------------------- R′ before K (amendment 2026-12-18, first entry)
+
+
+def _world_before_k(
+    tmp_path: Path,
+    *,
+    fix: dict[str, str | None] | None = None,
+    declared: tuple[str, ...] = (FIXED,),
+    side: bool = False,
+) -> World:
+    """R, H1 and R′, made from H1 with no K, and H2: R's code could not complete a lock-in control.
+    ``keep`` and ``hit`` are written at H1 with R's code, as in :func:`_world`. With ``side``, a
+    verdict ``side`` is written at a commit made from H1 on a branch of its own, which R′ does not
+    descend from."""
+    history = History(tmp_path / "repo").register()
+    verdicts = tmp_path / "verdicts"
+    verdicts.mkdir()
+    world = World(history, verdicts)
+    world.write("keep", at=history.h1, code=history.r, module=UNTOUCHED)
+    world.write("hit", at=history.h1, code=history.r, module=FIXED)
+    if side:
+        line = history.git("rev-parse", "--abbrev-ref", "HEAD")
+        history.git("checkout", "-q", "-b", "side")
+        aside = history.commit("a commit R-prime does not descend from")
+        history.git("checkout", "-q", line)
+        world.write("side", at=aside, code=history.r, module=UNTOUCHED)
+    history.make_r_prime(fix=fix, declared=declared, remove=())
+    history.record_r_prime()
+    return world
+
+
+class TestBeforeK:
+    """The Lock-in clause, "A new registration commit R′ before K, when R's code cannot complete a
+    lock-in control" (amendment 2026-12-18, first entry): "Before K, no lock record names a
+    verdict. A verdict written at R or after it, and before the registration commit in force,
+    therefore carries over when two conditions hold: its import tie, read against the registration
+    commit in force, passes, and no fix since R changes a file of R's under ``configs/``. Every
+    other lock-in verdict is re-run at R′'s code."
+
+    The history (:func:`_world_before_k`): R, H1, R′ (the fix to ``FIXED``, made from H1), H2. The
+    first test is every other's mirror; each moves one thing. Before the amendment no verdict
+    written before R′ could carry over without K: every one was refused as named by no lock record.
+    """
+
+    def test_the_untouched_verdict_carries_over_and_the_touched_one_is_a_rerun(
+        self, tmp_path: Path
+    ) -> None:
+        world = _world_before_k(tmp_path)
+        world.rerun_hit()
+        reading, failures = world.reading()
+        assert failures == []
+        assert reading == CarryOver(
+            previous_registration=world.history.r,
+            carried={"keep.json": True, "hit.json": False},
+            changed={"hit.json": (FIXED,)},
+        )
+
+    def test_a_verdict_written_at_r_itself_carries_over(self, tmp_path: Path) -> None:
+        world = _world_before_k(tmp_path)
+        world.rerun_hit()
+        world.write("at_r", at=world.history.r, code=world.history.r, module=UNTOUCHED)
+        reading, failures = world.reading()
+        assert failures == []
+        assert reading is not None and reading.carried["at_r.json"] is True
+
+    def test_a_touched_verdict_not_rerun_is_refused_by_its_tie(self, tmp_path: Path) -> None:
+        world = _world_before_k(tmp_path)
+        reading, failures = world.reading()
+        (failure,) = failures
+        assert failure.startswith("carry-over:") and "'hit'" in failure and "tie" in failure
+        assert reading is not None and reading.carried == {"keep.json": True, "hit.json": False}
+
+    def test_a_verdict_off_r_prime_s_history_is_refused(self, tmp_path: Path) -> None:
+        """Written after R but not before R′: R′ does not descend from its commit."""
+        world = _world_before_k(tmp_path, side=True)
+        world.rerun_hit()
+        reading, failures = world.reading()
+        (failure,) = failures
+        assert failure.startswith("carry-over:") and "'side'" in failure
+        assert reading is not None and reading.carried["side.json"] is False
+
+    def test_a_verdict_written_before_r_is_refused(self, tmp_path: Path) -> None:
+        """R′ descends from its commit, but R does not: it was not written at R or after it."""
+        history = History(tmp_path / "repo")
+        before = history.commit("a commit before R")
+        history.register()
+        verdicts = tmp_path / "verdicts"
+        verdicts.mkdir()
+        world = World(history, verdicts)
+        world.write("keep", at=history.h1, code=history.r, module=UNTOUCHED)
+        world.write("early", at=before, code=history.r, module=UNTOUCHED)
+        history.make_r_prime(remove=())
+        history.record_r_prime()
+        reading, failures = world.reading()
+        (failure,) = failures
+        assert failure.startswith("carry-over:") and "'early'" in failure
+        assert reading is not None and reading.carried == {"keep.json": True, "early.json": False}
+
+    def test_a_verdict_whose_commit_git_cannot_read_is_refused(self, tmp_path: Path) -> None:
+        world = _world_before_k(tmp_path)
+        world.rerun_hit()
+        world.write("unknown", at="0" * 40, code=world.history.r, module=UNTOUCHED)
+        _, failures = world.reading()
+        (failure,) = failures
+        assert failure.startswith("carry-over:") and "'unknown'" in failure
+
+    def test_a_fix_under_configs_carries_nothing_over(self, tmp_path: Path) -> None:
+        world = _world_before_k(
+            tmp_path, fix={FIXED: "B = 2\n", CONFIG: "edited\n"}, declared=(FIXED, CONFIG)
+        )
+        world.rerun_hit()
+        reading, failures = world.reading()
+        (failure,) = failures
+        assert "'keep'" in failure and CONFIG in failure
+        assert reading is not None and reading.carried["keep.json"] is False
+
+    def test_k_made_after_r_prime_leaves_the_reading_as_it_was(self, tmp_path: Path) -> None:
+        """K′, the first commit after R′ to add ``registered.yaml``, is the first commit of HEAD's
+        history to add it, where the reading looks for R's K; it is read as made after R′, not as
+        K. Its lock record here is a stand-in no reader can read, so reading it as K would refuse
+        every verdict."""
+        world = _world_before_k(tmp_path)
+        world.rerun_hit()
+        before = world.reading()
+        world.history.calibrate()
+        assert world.reading() == before
+
+    @staticmethod
+    def _second_fix(world: World) -> str:
+        """R″, made before K from the header recording R′, with a fix of its own to a file no
+        verdict imports, and the header recording all three. Returns R″."""
+        h = world.history
+        r_prime = h.r_prime
+        second = "2027-02-15"
+        r_double = h.make_r_prime(
+            fix={SECOND_FIX: "C = 1\n"}, declared=(SECOND_FIX,), heading=second, remove=()
+        )
+        h.record((h.r, None), (r_prime, FIX_ENTRY), (r_double, f"amendment {second}"))
+        return r_double
+
+    def test_a_second_fix_before_k_carries_over_what_the_first_carried(
+        self, tmp_path: Path
+    ) -> None:
+        """The sentence counts from R: "A verdict written at R or after it, and before the
+        registration commit in force, therefore carries over". ``keep`` (written at H1, before R′)
+        and the re-run ``hit`` (at H2, after R′) both carry over to R″, whose fix neither imports.
+        Read one link back, from R′, ``keep`` would be re-run though none of its code changed."""
+        world = _world_before_k(tmp_path)
+        world.rerun_hit()
+        r_prime = world.history.r_prime
+        self._second_fix(world)
+        reading, failures = world.reading()
+        assert failures == []
+        assert reading == CarryOver(
+            previous_registration=r_prime,
+            carried={"keep.json": True, "hit.json": True},
+            changed={},
+        )
+
+    def test_a_first_fix_under_configs_still_holds_at_the_second(self, tmp_path: Path) -> None:
+        """ "No fix since R changes a file of R's under ``configs/``": R′ changed one, and R″ did
+        not. ``keep``, written at H1 under R's configuration, does not carry over to R″."""
+        world = _world_before_k(
+            tmp_path, fix={FIXED: "B = 2\n", CONFIG: "edited\n"}, declared=(FIXED, CONFIG)
+        )
+        (world.verdicts / "hit.json").unlink()
+        self._second_fix(world)
+        reading, failures = world.reading()
+        (failure,) = failures
+        assert "'keep'" in failure and CONFIG in failure
+        assert reading is not None and reading.carried == {"keep.json": False}
+
+    def test_the_gate_reads_it(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        world = _world_before_k(tmp_path)
+        world.rerun_hit()
+        config = _point_the_gate(world, monkeypatch, tmp_path)
+        verdict = aggregate_verdicts(world.verdicts, config)
+        assert verdict.carry_over == world.reading()[0]
+        assert verdict.carry_over is not None and verdict.carry_over.carried["keep.json"]
+        assert _carry_over_findings(verdict) == []
+
+    def test_the_gate_refuses_what_does_not_carry_over(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        world = _world_before_k(tmp_path)
+        config = _point_the_gate(world, monkeypatch, tmp_path)
+        verdict = aggregate_verdicts(world.verdicts, config)
+        (finding,) = _carry_over_findings(verdict)
+        assert "'hit'" in finding
+        assert not verdict.lock_in_permitted
+
+    def test_k_prime_s_record_states_it(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        kstep: ModuleType,
+    ) -> None:
+        """``stage_k`` composes K′'s record from the gate's reading; the gate here only captures it
+        and refuses, so nothing is written (as :class:`TestTheKStep`)."""
+        world = _world_before_k(tmp_path)
+        world.rerun_hit()
+        _point_the_gate(world, monkeypatch, tmp_path)
+        seen: dict[str, Any] = {}
+
+        def gate(_dir: Path, _config: Path, *, registration: str, lock_record: Path) -> Any:
+            seen["record"] = load_lock_record(lock_record)
+            return SimpleNamespace(lock_in_permitted=False, lock_in_failure_reasons=[])
+
+        monkeypatch.setattr(kstep, "compose_registered", lambda *_a, **_k: {})
+        monkeypatch.setattr(kstep, "write_registered", lambda _v, path: path.write_text("stub\n"))
+        monkeypatch.setattr(kstep, "aggregate_verdicts", gate)
+        out = tmp_path / "k"
+        out.mkdir()
+        with pytest.raises(kstep.KRefused):
+            kstep.stage_k(world.verdicts, out, world.history.r_prime)
+        record = seen["record"]
+        assert record.previous_registration_commit == world.history.r
+        stated = {e.path: (e.carried_over, e.changed_files) for e in record.verdicts}
+        assert stated == {"keep.json": (True, ()), "hit.json": (False, (FIXED,))}

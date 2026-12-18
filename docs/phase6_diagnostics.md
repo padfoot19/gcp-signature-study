@@ -6523,3 +6523,33 @@ Neither is a re-cut. Any change to a cut or a region would be a separate, dated 
 - **Two environments.** 794 of the 824 records were written on Atlas nodes. The X1 offsets above are the measured size of that difference; every p was equal wherever both were compared.
 
 **Decides.** Nothing. The figures go to the owner.
+
+## 2026-12-18 — §6.8.2 at lock-in: 10 of the 200 seeded placements cannot be drawn, each on event 25, a registered window of 30 days; the other 190 draw, matching included
+
+**Status of analysis at time of measurement:** after registration (R = `0ff8ad6b`, OSF 2026-12-16), before K. No main-set file has been requested. The tuning set is fetched and cleaned (`docs/phase1_diagnostics.md` 2026-12-16). §6.8.2's lock-in run had read 59 of its 200 placements and stopped. This diagnostic reads the registry's windows and the tuning archive's valid-cell index only, never a trial value.
+
+**Why.** §6.8.2's lock-in run, Vanda array `1772358[0–1]` (free queue, 2 × 12 cores, from the clone `~/gcpsig-shuffled` at `fea3f11b`), stopped with both tasks refused: "PlacementNotDrawnError: event 25 was drawn 10000 times without a place". Its pilot (`1771930`) had drawn placements 0 and 1 without trouble, and the replicate-scheme study (entries of 2026-11-28 and 2026-11-29) drew 200 placements on each of 100 synthetic archives, twice, with its own plan. Before any change was proposed, the owner needed to know which placements fail, whether a seed's failure is a property of the seed or of chance, and what the event is.
+
+**What ran.**
+- **Code.** `diag.py` (sha256 `64f47a54…`) and its job file `diag.pbs` (sha256 `b8231948…`), written for this diagnostic and kept outside the repository: on Vanda in `~/s1_shuffled_diag/`, and copied to the workstation at `~/.claude/jobs/s682diag/`. They import the clone's own modules at `fea3f11b` (`gcpsig.controls.runners.shuffled_event` and the run's driver) and read the run's own `plan.json`: its registry snapshot (sha256 `ee5479c1…`), its 41 planned tuning events and its span.
+- **Two readings.**
+  - Each event alone: `shuffled_event.admissible_shifts` over every whole-day shift the span allows, with no other event placed.
+  - Each of the 200 placements: its PLACE stream exactly as the run draws it (`lock_in_seeds(p)(PLACE)`), first through `draw_placement` itself, and, where that gives up, again step by step through the draw's loop. That second reading notes which event gave up, how many events were placed before it, and the refusal cause of every shift the span allows that event given those placements.
+- **The job.** Vanda `1775396`, `cpu_parallel` at charge 0, 8 cores, 2026-12-18 08:58–09:03 SGT, 26.9 core-minutes, 0.6 GB, exit 0.
+- **Output.** `out/alone.json` (sha256 `73c83f83…`) and `out/placements.json` (sha256 `b97d2ea2…`), counts and causes only, beside the script in both places. Nothing is copied into a repository path.
+
+**Result.**
+- **Event 25 alone.** It is the 23rd of the 41 events in registry order, its registered window 1999-04-03 20:00 to 1999-05-03 19:01:59 (719 hours). Of the 488 shifts that keep its schedule inside the span, 64 clear every real registered window. Every other event has at least 436 of 517 or 518 (events 17, 42 and 43 are the next fewest, at 436 of 517).
+- **The ten placements that cannot be drawn:** 25, 105, 117, 138, 142, 145, 152, 153, 194 and 198. In each, the 22 events placed before event 25 cover all 64 of its clear shifts: of its 488, 424 are refused as "registered" and 64 as "placement", and none is free. Its 10,000 draws then all redraw, and the draw gives up (in each, 8,662 to 8,755 "registered", 1,252 to 1,340 "placement", and up to 4 "admission"). The seed fixes the 22 placements before it, so each of the ten gives up again every time it is drawn.
+- **The other 190** draw in full, the matching included. 17 of them redraw an event as "unmatched" along the way.
+- **The run that stopped.** Each task read the placements whose number mod 2 is its own, 100 each, of which the pilot had recorded 0 and 1.
+  - Task 0 (even placements) recorded 57, the last 8,204 s after it started, then none in the 1.4 hours to its end at 3 h 41 min. Its failing placements are 138, 142, 152, 194 and 198.
+  - Task 1 (odd) recorded none in 3 h 41 min. Its first failing placement is 25.
+  - The driver raised on the first failed placement that `as_completed` yielded. Leaving the pool's `with` block then waited for every placement already submitted, and their results were discarded.
+
+**Limits.**
+- **Why the study met no give-up is not traced.** Its plan held events 1–44 without 19, 20 and 25. The lock-in plan holds 1–43 without 19 and 20, with 25 (44 is read once, beside 43). Why the study's plan lacked event 25 is not established here.
+- **The diagnostic's step-by-step reading is its own loop.** It counts the refusal causes of event 25's shifts with the module's private `_refusal`, called as the draw calls it. That it reproduces the draw is shown only by its outcome: it gives up on exactly the placements `draw_placement` gives up on, and on the same event.
+- **The working copy.** `~/gcpsig-shuffled`'s job file had one uncommitted edit, `PRECOMMIT_SHA` set to R in place of the committed placeholder `set-at-R`, as the Lock-in clause has `.pbs` edits after R made in the working copy only. The diagnostic did not read that file.
+
+**Decides.** Nothing by itself. It is the basis of amendment 2026-12-18 (first entry): §6.8 item 2's whole-placement redraw, and the Lock-in clause's route for a lock-in control R's code cannot complete.

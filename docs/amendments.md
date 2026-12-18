@@ -15759,3 +15759,98 @@ The other measurements below that read the period rule are re-run where the lock
 **Measurements affected:** none. The anchor values were read from the preprint itself, and none depends on the citation.
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-12-16.
+
+## 2026-12-18 (first entry) — §6.8 item 2: a placement that cannot hold every event is drawn again from a seed of its own; the Lock-in clause: the route of a new registration commit also fixes a lock-in control R's code cannot complete, and before K a verdict carries over by its import tie
+
+**Status of analysis at time of amendment:** after registration (R = `0ff8ad6b`, OSF DOI 10.17605/OSF.IO/Z8UCJ, 2026-12-16), before K. No main-set file has been requested.
+- **§6.8.2:** its lock-in run read 59 of its 200 placements on the tuning set at `fea3f11b`, then stopped.
+- **The event-set calibration** (§6.8.7, §9.1, §9.2): finished at R.
+- **§6.8.1:** finished at `fea3f11b`, and passed.
+- **§6.8.5:** running, at the 33 frozen files' R blobs.
+- **Found by:** §6.8.2's lock-in run, Vanda `1772358`, 2026-12-17. Both of its tasks refused with "event 25 was drawn 10000 times without a place". The diagnostic is `docs/phase6_diagnostics.md` 2026-12-18.
+- **Decided:** by the owner on 2026-12-18. The redraw first, the first of four options; then the three protocol texts as drafted, and the driver's fix (item 3 below); then, the same day and before R′ was pushed or filed, the carry-over sentence of the Lock-in paragraph counted from R rather than from the commit before (item 2, and "Chosen over").
+- **What it moves.** §6.8.2's placement, for a placement that cannot be drawn on its own seed; and the Lock-in clause's route, which until now applied only to a failure of §11's check 2. No count, cut, level or registered value changes.
+
+**What the unamended protocol would have produced:** no §6.8.2 verdict.
+- **Ten placements cannot be drawn:** 25, 105, 117, 138, 142, 145, 152, 153, 194 and 198 of the 200 seeded placements.
+- **Why:** in each, the 22 events placed before event 25 cover all 64 shifts its own rules allow.
+- **The consequence:** each seed fails the same way every time it is drawn. The control cannot finish, the lock-in gate cannot pass, and no main-set analysis runs.
+
+**Sections affected:**
+- `pre_registration.md` §6.8 item 2: one passage added, after "redraws are counted by cause and reported".
+- `pre_registration.md` the Lock-in clause: one paragraph added, after "How R′ is made, recorded and checked". The paragraphs before it are unchanged.
+- `pre_registration.md` §7.8-D2 and Appendix A's row "§7.8-D2 era check": unchanged. The era check calls the draw itself, not the lock-in reader. Its "cannot be drawn" is the draw's own give-up, which both name ("10,000 draws of one event"), and this entry leaves it as it was.
+- `proposal_v2.tex` §5.1, Phase 6, the item "Shuffled-event control": one passage added, before its note of amendment 2026-11-29. The PDF is rebuilt.
+- `proposal_study2.tex` is not affected; this is Study 1.
+
+**The change.**
+1. **The redraw** (`gcpsig.controls.runners.shuffled_event.read_placement`).
+   - **The first draw** is on the placement's own seed, as before, so every placement that drew before this entry is drawn as it was.
+   - **Draw a, for a ≥ 2,** is on the (a − 1)-th child that `SeedSequence.spawn` gives that seed (`placement_seed`): a seed sequence of its own.
+   - **Only a give-up is drawn again:** an event, or the placement's matching, drawn 10,000 times. Any other error is raised from the first draw.
+   - **The limit:** after 100 draws the placement is refused, as an event is after 10,000.
+   - **The other seeds,** Test A's, the period rule's and Phase 5's, are the placement's own codes, as before, whichever draw held.
+   - **The record:** each placement's record gains `placement_draws`, the draws it took, and its redraws by cause are those of the draw that held. The verdict holds every record, so both are reported there.
+   - **Unchanged:** the draw's own give-up (`draw_placement`), which §7.8-D2's era check reads as an epoch too small to test.
+2. **The carry-over before K** (`gcpsig.controls.runners.aggregator.carry_over_reading`).
+   - **Until now:** with no calibration commit made from R, no lock record named a verdict, and every verdict written before R′ was refused.
+   - **Now:** R′ counts as made before K when no calibration commit is found, or the one found descends from R′. A verdict whose commit is R, or descends from R and is an ancestor of the registration commit in force, then carries over when its import tie, read against the registration commit in force, passes and no fix since R changes a file of R's under `configs/`.
+   - **Counted from R, not from the commit before.** Before K no lock record names a carried verdict again, so a chain of fixes cannot carry a verdict link by link as it does after K. Counted from R, a second fix made before K carries over what the first did, on the same two conditions.
+   - **Unchanged:** the rule after K, the re-run rule, and every refusal.
+   - **Disclosed:** the route paragraph says the route's code "is part of R", and that code built at a failure "would be in R′'s diff, which would then not be the fix alone". This extension's code is not part of R. It is in R′'s diff, declared below, under this entry.
+3. **The driver keeps finished placements** (`scripts/study1_shuffled_event_control.py`).
+   - **Until now:** the run step raised on the first failed placement. In the pool, leaving the pool waited for every placement already submitted and discarded their results. On 2026-12-17 one task ran for 3 h 41 min and recorded nothing.
+   - **Now:** every placement of the task is read, each that finishes is recorded as it finishes, and the step then exits with the first failure, by placement. A record that cannot be written still stops the step at once.
+   - **It changes no number.** With the redraw, a placement is not expected to fail.
+
+**Files the fix changes:**
+- `scripts/study1_shuffled_event_control.py`
+- `src/gcpsig/controls/runners/aggregator.py`
+- `src/gcpsig/controls/runners/shuffled_event.py`
+- `tests/controls/runners/test_carry_over.py`
+- `tests/controls/runners/test_shuffled_event.py`
+- `tests/controls/runners/test_shuffled_event_control_driver.py`
+- `tests/controls/runners/test_shuffled_event_study_driver.py`
+
+**What carries over, and what is re-run.** To be confirmed by the gate's carry-over reading on the real verdicts before anything relies on it.
+- **Carry over:**
+  - The event-set calibration (`event_set.json`, `outcome8_set.json`, written at R) imports 36 files. None is changed.
+  - §6.8.1 (`pseudorandom.json`, written at `fea3f11b`) imports 87 files. None is changed.
+  - §6.8.5's control imports the 33 frozen files, none of which is changed.
+- **Re-run:**
+  - **§6.8.2:** all 200 placements, at R′. Its 59 records at `fea3f11b` are kept and not read. About 120 core-hours, on the free queue.
+  - **The tuning set's cleaning:** §6.8.2 reads a cleaning made at its own commit. It takes about 7 minutes.
+- **Not yet run:** the other lock-in jobs run at R′.
+
+**Why.**
+- **It keeps what the item promises:** every event, in registry order, 200 placements, each from a seed fixed by its number.
+- **The placements that drew are not moved.** 190 of the 200 draw on their own seeds as before.
+- **What it amounts to:** a choice at random among the placements the sequential rule can complete.
+- **What it conditions on:** whether event 25 finds room, a property of the registered windows alone. It reads metadata, never a trial value.
+- **Why the carry-over:**
+  - **The alternative is waste.** Without it, a fix to one control re-runs about 14,600 core-hours of results whose code it does not touch.
+  - **The test is the one in force.** It is the import tie the clause reads after K.
+
+**Chosen over:**
+- **Drawing placements 0 to 209 and keeping the first 200 that draw.** It is statistically the same, but it renumbers the placements, and the count of 200 stops being the seeds drawn.
+- **Leaving event 25 out of §6.8.2.** The item says every placement keeps all of the set's events, and that event's window would go untested here.
+- **Placing the hardest events first.** It changes all 200 placements and the item's "in registry order", for no gain.
+- **Re-running every verdict at R′, with no carry-over before K.** About 14,600 core-hours, to recompute results whose code is unchanged.
+- **Counting the carry-over from the commit before R′, as first drafted.** Read with R′ in R's place, a second fix before K would have re-run every verdict written before the first, its code unchanged: about 14,600 core-hours again, on any lock-in control still to run whose code then failed.
+
+**What it does not settle:**
+- **Why the replicate-scheme study did not place event 25.** Its plan held events 1–44 without 19, 20 and 25. The lock-in plan holds 1–43 without 19 and 20, with 25. Its overlap reading was made without the 30-day event. That is not traced here.
+- **The import tie sees only what a verdict's process imported.** This is the limit amendment 2026-12-10 (seventh entry) already states.
+- **The 100-draw limit is not expected to bind.** A placement fails in about 1 draw in 20 on the tuning set, so 100 in a row has probability about 0.05¹⁰⁰.
+
+**Measurements affected:**
+- `docs/phase6_diagnostics.md` 2026-12-18 — **basis**.
+- `docs/phase6_diagnostics.md` 2026-11-28 (second entry) — **unaffected**: a placement that draws on its own seed is drawn as before, and the study's reader raised on a give-up, so each placement it read drew on its own seed.
+- `docs/phase6_diagnostics.md` 2026-11-29 — **unaffected**, for the same reason.
+- `docs/phase6_diagnostics.md` 2026-11-29 (second entry) — **unaffected**, for the same reason.
+- `docs/phase6_diagnostics.md` 2026-11-29 (third entry) — **unaffected**, for the same reason.
+- `docs/phase1_diagnostics.md` 2026-12-16 — **unaffected**: the fix does not touch the fetch or the cleaning, and the cleaning is made again at R′ by the same code.
+
+**In the same commit (R′):** `pre_registration.md` (§6.8 item 2 and the Lock-in clause), `proposal_v2.tex` and its rebuilt PDF, the fix and its tests, `docs/commitment_registry.yaml` (the §6.8.2 and route entries), and the diagnostics entry above. Reading copies are refreshed and md5-checked.
+
+**Status:** post-registration. Filed on OSF as an update to the registration, with R′'s diff from R and the failure, before anything runs at R′. Decided by the protocol owner on 2026-12-18.

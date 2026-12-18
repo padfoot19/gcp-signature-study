@@ -2425,7 +2425,12 @@ def carry_over_reading(
     clarifying amendment 2026-12-08, sixth entry): "The lock-in gate reads the carry-over. A verdict
     file that K's lock record names by its SHA-256 carries over when the import tie, read against
     R′, passes for it and the fix changes no file of R's under ``configs/``; a verdict written at R′
-    or after it is a re-run; any other verdict is refused."
+    or after it is a re-run; any other verdict is refused." And when R's code cannot complete a
+    lock-in control, so R′ is made before K (amendment 2026-12-18, first entry): "Before K, no lock
+    record names a verdict. A verdict written at R or after it, and before the registration commit
+    in force, therefore carries over when two conditions hold: its import tie, read against the
+    registration commit in force, passes, and no fix since R changes a file of R's under
+    ``configs/``. Every other lock-in verdict is re-run at R′'s code."
 
     ``read`` is the verdict directory as the gate read it, ``registration`` the registration commit
     the gate ties the verdicts to. The header's chain is read from ``prereg_text`` (the working
@@ -2437,11 +2442,20 @@ def carry_over_reading(
     - the gate's ``registration`` must be R′, the registration commit in force;
     - R′ must be R with its declared fix alone (:func:`gcpsig.audit.post_lock_freeze.fix_failures`);
     - K is R's calibration commit (:func:`gcpsig.audit.post_lock_freeze.calibration_in_force` over
-      the chain up to R), and its lock record is read as K commits it;
+      the chain up to R), and its lock record is read as K commits it. R′ was made before K when
+      none is found, or the one found descends from R′ (the first commit of HEAD's history to add
+      ``configs/registered.yaml`` is then the calibration commit made from R′); where git cannot
+      say, the one found is read as K;
     - a verdict whose ``git_commit`` is R′ or descends from it is a re-run;
-    - a verdict whose file's SHA-256 K's record names carries over, unless the fix changes a file R
-      holds under ``configs/`` (then none does) or its import tie read against R′ fails (refused by
-      the tie, :func:`_audit_import_tie`, and here as not re-run);
+    - after K, a verdict whose file's SHA-256 K's record names may carry over; before K, a verdict
+      whose ``git_commit`` git reads as a full hash that is the first registration commit or
+      descends from it, and of which R′ descends, may. Before K it is counted from the first, not
+      from the one before R′: no lock record names a carried verdict again, so a second fix made
+      before K would otherwise re-run every verdict written before the first fix;
+    - one that may carries over, unless a file R holds under ``configs/`` is changed (after K, by
+      the fix; before K, by any fix since the first registration commit: then none does) or its
+      import tie read against R′ fails (refused by the tie, :func:`_audit_import_tie`, and here as
+      not re-run);
     - any other verdict is refused.
 
     For each verdict that did not carry over, the files the fix changed under it are the paths the
@@ -2464,10 +2478,9 @@ def carry_over_reading(
     if root is None:
         return None, ["carry-over: no repository holds the registration commits the header records"]
     in_force, previous = resolve_commit(root, chain[-1]), resolve_commit(root, chain[-2])
-    if in_force is None or previous is None:
-        return None, [
-            f"carry-over: git cannot read the registration commits {chain[-2]} and {chain[-1]}"
-        ]
+    first = resolve_commit(root, chain[0])
+    if in_force is None or previous is None or first is None:
+        return None, [f"carry-over: git cannot read the registration commits {', '.join(chain)}"]
     failures: list[str] = []
     given = None if registration is None else resolve_commit(root, registration)
     if given != in_force:
@@ -2476,31 +2489,53 @@ def carry_over_reading(
             f"force {in_force[:12]}"
         )
     failures.extend(fix_failures(root, text))
-    named, record_failures = _named_by_k(root, chain[:-1])
-    failures.extend(record_failures)
+    k = calibration_in_force(root, chain[:-1])
+    before_k = k is None or descends_from(root, in_force, k)
+    named: frozenset[str] = frozenset()
+    if k is not None and not before_k:
+        named, record_failures = _named_by(root, k)
+        failures.extend(record_failures)
     fix = fix_changed_paths(root, previous, in_force)
     held = files_at(root, previous, "configs")
     if fix is None or held is None:
         failures.append(f"git cannot compare {previous[:12]} with {in_force[:12]}")
         fix, held = [], []
     configs_moved = sorted(set(fix) & set(held))
+    if before_k and first != previous:
+        since_r = fix_changed_paths(root, first, in_force)
+        held_at_r = files_at(root, first, "configs")
+        if since_r is None or held_at_r is None:
+            failures.append(f"git cannot compare {first[:12]} with {in_force[:12]}")
+            since_r, held_at_r = [], []
+        carry_blocked = sorted(set(since_r) & set(held_at_r))
+    else:
+        carry_blocked = configs_moved
+    since = first if before_k else previous
     blobs = blobs_at(in_force, root)
     carried: dict[str, bool] = {}
     changed: dict[str, tuple[str, ...]] = {}
     for path, envelope in read:
         control_id = envelope.get("control_id")
         commit = envelope.get("git_commit")
-        rerun = (
-            isinstance(commit, str)
-            and resolve_commit(root, commit) == commit
-            and descends_from(root, in_force, commit)
+        full = (
+            commit if isinstance(commit, str) and resolve_commit(root, commit) == commit else None
         )
+        rerun = full is not None and descends_from(root, in_force, full)
+        if before_k:
+            may_carry = (
+                full is not None
+                and descends_from(root, first, full)
+                and descends_from(root, full, in_force)
+            )
+        else:
+            may_carry = hashlib.sha256(path.read_bytes()).hexdigest() in named
         tied = blobs is not None and not import_tie_failures(str(control_id), envelope, blobs)
-        if not rerun and hashlib.sha256(path.read_bytes()).hexdigest() in named:
-            if configs_moved:
+        if not rerun and may_carry:
+            if carry_blocked:
                 failures.append(
-                    f"verdict {control_id!r} does not carry over: the fix changes {configs_moved}, "
-                    f"files of {previous[:12]}'s under configs/, and it was not re-run"
+                    f"verdict {control_id!r} does not carry over: {carry_blocked}, files of "
+                    f"{since[:12]}'s under configs/, are changed by {in_force[:12]}, and it was not "
+                    "re-run"
                 )
             elif not tied:
                 failures.append(
@@ -2510,6 +2545,12 @@ def carry_over_reading(
             else:
                 carried[path.name] = True
                 continue
+        elif not rerun and before_k:
+            failures.append(
+                f"verdict {control_id!r} was written neither between {first[:12]} and "
+                f"{in_force[:12]}, with no calibration commit before it, nor at or after the "
+                f"registration commit in force {in_force[:12]}"
+            )
         elif not rerun:
             failures.append(
                 f"verdict {control_id!r} is neither named by K's lock record nor written at or after "
@@ -2521,14 +2562,8 @@ def carry_over_reading(
     return reading, [f"carry-over: {failure}" for failure in failures]
 
 
-def _named_by_k(repo: Path, chain: Sequence[str]) -> tuple[frozenset[str], list[str]]:
-    """Return the SHA-256s the calibration commit made from ``chain[-1]`` names, and any refusal.
-
-    No such commit names none: every verdict must then be re-run.
-    """
-    k = calibration_in_force(repo, chain)
-    if k is None:
-        return frozenset(), []
+def _named_by(repo: Path, k: str) -> tuple[frozenset[str], list[str]]:
+    """Return the SHA-256s the calibration commit ``k``'s lock record names, and any refusal."""
     text = file_at(repo, k, CALIBRATION_RECORD_REL)
     if text is None:
         return frozenset(), [f"K {k[:12]} holds no {CALIBRATION_RECORD_REL}"]

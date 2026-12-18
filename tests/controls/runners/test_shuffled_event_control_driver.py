@@ -25,6 +25,7 @@ import importlib.util
 import json
 import shutil
 import sys
+import time
 from datetime import UTC, date, datetime
 from pathlib import Path
 from types import ModuleType
@@ -603,6 +604,44 @@ def test_a_record_whose_code_moved_is_not_written(
     out = tmp_path / "run"
     assert _main(driver, "run", "--out", str(out), "--pilot", "5") == 1
     assert sorted(p.name for p in (out / "placements").glob("*.json")) == ["000.json", "001.json"]
+
+
+@pytest.mark.parametrize("workers", ["1", "2"])
+def test_a_failed_placement_does_not_cost_the_task_its_others(
+    driver: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, workers: str
+) -> None:
+    """Amendment 2026-12-18 (first entry): a placement that fails does not stop the others. Each
+    that finishes is recorded, the step exits as a refusal (1), and a resumed run reads only the
+    failed one. Before it, the one-process run stopped at the failure and the pool discarded every
+    placement still being read (job 1772358, ``docs/phase6_diagnostics.md`` 2026-12-18). Placement
+    2 of six is planted as one that cannot be drawn. The mirror, a record that cannot be written
+    stopping the step at once, is :func:`test_a_record_whose_code_moved_is_not_written`. The others
+    take half a second each, so in the pool the failure arrives while placements 3 to 5 are still
+    being read, the case job 1772358 met."""
+    planted = {r.replicate: r for r in null_records.replicates()}
+
+    def read(*args: Any, **kw: Any) -> se.ShuffledReplicate:
+        if kw["replicate"] == 2:
+            raise se.PlacementNotDrawnError("planted: placement 2 cannot be drawn")
+        time.sleep(0.5)
+        return planted[kw["replicate"]]
+
+    monkeypatch.setattr(se, "read_placement", read)
+    assert _plan(driver, tmp_path, "--synthetic-stand-in", "--provisional") == 0
+    out = tmp_path / "run"
+    run = ("run", "--out", str(out), "--pilot", "6", "--workers", workers)
+    assert _main(driver, *run) == 1
+    recorded = sorted(p.name for p in (out / "placements").glob("*.json"))
+    assert recorded == [f"{p:03d}.json" for p in (0, 1, 3, 4, 5)]
+    seen: list[int] = []
+
+    def again(*args: Any, **kw: Any) -> se.ShuffledReplicate:
+        seen.append(kw["replicate"])
+        return planted[kw["replicate"]]
+
+    monkeypatch.setattr(se, "read_placement", again)
+    assert _main(driver, "run", "--out", str(out), "--pilot", "1") == 0
+    assert seen == [2]
 
 
 def test_a_missing_placement_is_refused_even_where_the_rest_clear_the_floor(

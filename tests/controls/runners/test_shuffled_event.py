@@ -421,3 +421,206 @@ class TestTheLockInReaderGuardsB:
     ) -> None:
         with pytest.raises(self._ReachedError):
             self._read(monkeypatch, b, reason)
+
+
+# ------------------------------------- a placement that gives up (amendment 2026-12-18, first entry)
+
+#: Four days of the tuning set, for :func:`_crowded`.
+DAY = date(1999, 3, 1)
+FOUR_DAYS = (DAY, DAY + timedelta(days=3))
+
+
+def _crowded() -> tuple[EventRegistry, list[PlannedWindow]]:
+    """Two one-hour events on :data:`DAY`, the second from half an hour after the first, and a
+    registered window at 11:10 on the third and fourth days. Placed in :data:`FOUR_DAYS`, event 1 can
+    move to day +1, +2 or +3 (0 is its own window); event 2's hour reaches 11:10, so only +1 is clear
+    for it, and only when event 1 is not there. So some seeds leave event 2 nowhere to go, as event
+    25 is left on the tuning set (``docs/phase6_diagnostics.md`` 2026-12-18)."""
+    one = _event(1, [(_at(DAY, 10), _at(DAY, 10, 59) + timedelta(seconds=59))])
+    two = _event(2, [(_at(DAY, 10, 30), _at(DAY, 11, 29) + timedelta(seconds=59))])
+    block = _event(
+        9,
+        [
+            (_at(d, 11, 10), _at(d, 11, 19) + timedelta(seconds=59))
+            for d in (DAY + timedelta(days=2), DAY + timedelta(days=3))
+        ],
+    )
+    planned = []
+    for e in (one, two):
+        start, end = e.windows[0]
+        middle = start + (end - start + timedelta(seconds=1)) / 2
+        planned.append(
+            PlannedWindow(
+                event_id=e.id,
+                duration_seconds=900,
+                t_start=middle - timedelta(seconds=450),
+                sample_set="tuning",
+                sub_duration=False,
+                include_rejected=False,
+            )
+        )
+    return EventRegistry(events=(one, two, block)), planned
+
+
+class TestTheLockInReaderDrawsAWholePlacementAgain:
+    """§6.8 item 2 as amended 2026-12-18 (first entry): "When an event, or the placement's matching,
+    gives up after 10,000 draws, the whole placement is drawn again from the start, on a seed of its
+    own derived from the placement's. This is repeated up to 100 times. The placement read is the
+    first that holds every event, and the number of fresh draws is recorded and reported." The
+    entry's seed rule: draw 1 is the placement's own seed, draw a ≥ 2 the (a − 1)-th child that
+    :meth:`numpy.random.SeedSequence.spawn` gives it.
+
+    Oracles: numpy's own ``spawn`` for the seeds; :func:`se.draw_placement` called directly on each
+    seed, for which draws give up. The reader is driven through its real entry point,
+    :func:`se.read_placement`, with the real draw watched (each draw's generator state at entry, and
+    whether it gave up) and the reader stopped at its first archive read, ``contrast_features``, so
+    the placement it hands on is seen. :data:`se.MAX_DRAWS` is cut to 20, so a give-up is quick.
+    """
+
+    class _ReachedError(Exception):
+        pass
+
+    def _watch(self, monkeypatch: pytest.MonkeyPatch) -> list[tuple[Any, bool]]:
+        """Watch every draw: its generator's state at entry, and whether it gave up."""
+        draws: list[tuple[Any, bool]] = []
+        real = se.draw_placement
+
+        def draw(*args: Any, rng: np.random.Generator, **kwargs: Any) -> se.Placement:
+            state = rng.bit_generator.state
+            try:
+                placement = real(*args, rng=rng, **kwargs)
+            except se.PlacementNotDrawnError:
+                draws.append((state, True))
+                raise
+            draws.append((state, False))
+            return placement
+
+        def stop(processed_dir: Any, pairs: Sequence[Any], **kwargs: Any) -> Any:
+            raise self._ReachedError([window for window, _ in pairs])
+
+        monkeypatch.setattr(se, "draw_placement", draw)
+        monkeypatch.setattr(se, "contrast_features", stop)
+        return draws
+
+    def _read(
+        self,
+        setup: tuple[EventRegistry, list[PlannedWindow]],
+        index: ArchiveIndex,
+        seed_of: se.SeedOf,
+        span: tuple[date, date] = FOUR_DAYS,
+    ) -> list[PlannedWindow]:
+        registry, planned = setup
+        with pytest.raises(self._ReachedError) as reached:
+            se.read_placement(
+                registry,
+                planned,
+                index=index,
+                processed_dir=None,
+                seed_of=seed_of,
+                c_phi=0.5,
+                n_permutations=999,
+                exploratory_reason="a unit test",
+                first_day=span[0],
+                last_day=span[1],
+                tau=3,
+            )
+        windows: list[PlannedWindow] = reached.value.args[0]
+        return windows
+
+    @staticmethod
+    def _drawn(index: ArchiveIndex, seed: np.random.SeedSequence) -> se.Placement | None:
+        """The crowded placement drawn directly on ``seed``; ``None`` if it gives up."""
+        registry, planned = _crowded()
+        try:
+            return se.draw_placement(
+                registry,
+                planned,
+                index=index,
+                first_day=FOUR_DAYS[0],
+                last_day=FOUR_DAYS[1],
+                tau=3,
+                rng=np.random.default_rng(seed),
+            )
+        except se.PlacementNotDrawnError:
+            return None
+
+    @staticmethod
+    def _state(seed: np.random.SeedSequence) -> Any:
+        return np.random.default_rng(seed).bit_generator.state
+
+    def test_the_seeds_are_the_placement_s_own_then_its_spawned_children(self) -> None:
+        seed_of = se.lock_in_seeds(25)
+        assert np.array_equal(
+            se.placement_seed(seed_of, 1).generate_state(4), seed_of(se.PLACE).generate_state(4)
+        )
+        for draw in (2, 3, 100):
+            child = seed_of(se.PLACE).spawn(draw - 1)[-1]
+            assert np.array_equal(
+                se.placement_seed(seed_of, draw).generate_state(4), child.generate_state(4)
+            )
+        drawn = {tuple(se.placement_seed(seed_of, a).generate_state(4)) for a in range(1, 101)}
+        assert len(drawn) == 100
+        with pytest.raises(ValueError):
+            se.placement_seed(seed_of, 0)
+
+    def test_a_placement_whose_own_draw_holds_every_event_is_drawn_once_on_its_own_seed(
+        self, index: ArchiveIndex, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """So a placement that drew before the amendment is drawn as it was."""
+        monkeypatch.setattr(se, "MAX_DRAWS", 20)
+        p = next(p for p in range(50) if self._drawn(index, se.lock_in_seeds(p)(se.PLACE)))
+        seed_of = se.lock_in_seeds(p)
+        expected = self._drawn(index, seed_of(se.PLACE))
+        assert expected is not None
+        draws = self._watch(monkeypatch)
+        windows = self._read(_crowded(), index, seed_of)
+        assert draws == [(self._state(seed_of(se.PLACE)), False)]
+        assert windows == [e.t_window for e in expected.events]
+
+    def test_a_placement_that_gives_up_is_drawn_again_until_one_holds_every_event(
+        self, index: ArchiveIndex, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(se, "MAX_DRAWS", 20)
+        p = next(p for p in range(50) if self._drawn(index, se.lock_in_seeds(p)(se.PLACE)) is None)
+        seed_of = se.lock_in_seeds(p)
+        children = seed_of(se.PLACE).spawn(20)
+        holds = next(a for a, child in enumerate(children, 2) if self._drawn(index, child))
+        expected = self._drawn(index, children[holds - 2])
+        assert expected is not None
+        draws = self._watch(monkeypatch)
+        windows = self._read(_crowded(), index, seed_of)
+        seeds = [seed_of(se.PLACE), *children[: holds - 1]]
+        assert draws == [(self._state(s), a < holds) for a, s in enumerate(seeds, 1)]
+        assert windows == [e.t_window for e in expected.events]
+
+    def test_when_every_draw_gives_up_the_placement_is_refused(
+        self, index: ArchiveIndex, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Event 1 in a span of its own day alone, where its one shift, 0, is its own window, so every
+        draw gives up; :data:`se.MAX_PLACEMENT_DRAWS` is cut to 4."""
+        monkeypatch.setattr(se, "MAX_DRAWS", 5)
+        monkeypatch.setattr(se, "MAX_PLACEMENT_DRAWS", 4)
+        registry, planned = _setup()
+        draws = self._watch(monkeypatch)
+        seed_of = se.lock_in_seeds(3)
+        day = date(1999, 3, 3)
+        with pytest.raises(se.PlacementNotDrawnError):
+            self._read((registry, planned[:1]), index, seed_of, span=(day, day))
+        assert draws == [(self._state(se.placement_seed(seed_of, a)), True) for a in range(1, 5)]
+
+    def test_only_a_draw_that_gives_up_is_drawn_again(
+        self, index: ArchiveIndex, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Mirror: an error of the call is not a placement that cannot hold its events, so it is
+        raised from the first draw, as before the amendment."""
+        calls: list[int] = []
+
+        def draw(*args: Any, **kwargs: Any) -> se.Placement:
+            calls.append(1)
+            raise ValueError("planted: an error of the call")
+
+        monkeypatch.setattr(se, "draw_placement", draw)
+        with pytest.raises(ValueError) as raised:
+            self._read(_crowded(), index, se.lock_in_seeds(0))
+        assert not isinstance(raised.value, se.PlacementNotDrawnError)
+        assert calls == [1]

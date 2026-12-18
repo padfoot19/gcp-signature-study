@@ -24,13 +24,24 @@ event gets no baseline in either draw, it is drawn again and both draws are made
 baseline ever overlaps an event placed after it. The shadow weeks read the same registered time.
 Every redraw is counted by its cause.
 
+**A placement that cannot hold every event is drawn again from a seed of its own** (amendment
+2026-12-18, first entry). An event can be left with nowhere to go, because the events placed before
+it cover every shift its own rules allow: on the tuning set, 10 of the 200 seeded placements cannot
+place event 25, a registered window of 30 days (``docs/phase6_diagnostics.md`` 2026-12-18). The
+lock-in reader (:func:`read_placement`) then draws the whole placement again from the start, on the
+next seed :func:`placement_seed` derives from the placement's own, up to
+:data:`MAX_PLACEMENT_DRAWS` times, and records how many draws it took. :func:`draw_placement`
+itself still gives up, as §7.8-D2's era check reads it.
+
 A placement reads the archive's index only: dates, cells and rosters, never a trial value.
 
 References
 ----------
 - ``docs/pre_registration.md`` §6.8 item 2, §4.5, §5.3, §6.7.
 - ``docs/preregistration_design_notes.md`` 2026-09-26; 2026-11-28 (both entries).
-- ``docs/amendments.md`` 2026-11-26 (fourth entry).
+- ``docs/amendments.md`` 2026-11-26 (fourth entry); 2026-12-18 (first entry), the whole-placement
+  redraw.
+- ``docs/phase6_diagnostics.md`` 2026-12-18: the ten placements event 25 leaves undrawn.
 """
 
 from __future__ import annotations
@@ -66,6 +77,10 @@ REDRAW_CAUSES: Final[tuple[str, ...]] = ("registered", "placement", "admission",
 #: Draws allowed for one event before the placement is refused: the span is 518 days and holds 41
 #: events, so a placement that needs this many has a geometry the rules cannot place.
 MAX_DRAWS: Final[int] = 10_000
+#: Whole placements the lock-in reader draws before it refuses one (amendment 2026-12-18, first
+#: entry). A placement gives up about 5% of the time on the tuning set, so 100 in a row is not
+#: expected to happen (``docs/phase6_diagnostics.md`` 2026-12-18).
+MAX_PLACEMENT_DRAWS: Final[int] = 100
 
 
 class PlacementNotDrawnError(ValueError):
@@ -74,7 +89,9 @@ class PlacementNotDrawnError(ValueError):
     A draw from a fixed seed gives up again from that seed, so §7.8-D2's era check reads it as an
     epoch too small to test (the owner's decision of 2026-12-10 on round 7's I1 and set F's joint
     case (option C), amendment 2026-12-10, third entry). A :class:`ValueError`, as the draw raised
-    before.
+    before. The lock-in reader (:func:`read_placement`) draws such a placement again from a seed of
+    its own, and raises it too when :data:`MAX_PLACEMENT_DRAWS` draws all give up (amendment
+    2026-12-18, first entry).
     """
 
 
@@ -482,6 +499,34 @@ class ShuffledReplicate:
     #: seventh entry). Empty in a record written before it, which read every shared tile in both
     #: blocks.
     period_tiles: Mapping[str, Sequence[Mapping[str, Any]]] = field(default_factory=dict)
+    #: How many whole placements were drawn to reach this one: 1 when its own seed's draw held
+    #: every event (amendment 2026-12-18, first entry). ``redraws`` are this draw's. 1 in a record
+    #: written before the amendment, whose reader drew once.
+    placement_draws: int = 1
+
+
+def placement_seed(seed_of: SeedOf, draw: int) -> np.random.SeedSequence:
+    """Return the seed of a placement's ``draw``-th whole draw (amendment 2026-12-18, first entry).
+
+    Draw 1 is the placement's own seed, ``seed_of(PLACE)``, so a placement whose first draw holds
+    every event is drawn as it was before the amendment. Draw ``a`` ≥ 2 is the (a − 1)-th child
+    :meth:`numpy.random.SeedSequence.spawn` gives that seed: its entropy and pool size, its spawn key
+    extended by ``a − 2``. Each child is a seed sequence of its own, independent of the parent's
+    stream and of every other child's.
+
+    Raises
+    ------
+    ValueError
+        If ``draw`` is below 1.
+    """
+    if draw < 1:
+        raise ValueError(f"a placement's draws are counted from 1, not {draw}")
+    own = seed_of(PLACE)
+    if draw == 1:
+        return own
+    return np.random.SeedSequence(
+        own.entropy, spawn_key=(*own.spawn_key, draw - 2), pool_size=own.pool_size
+    )
 
 
 def read_placement(
@@ -504,7 +549,10 @@ def read_placement(
 ) -> ShuffledReplicate:
     """Draw one placement and read it through production: Test A's three streams, Phase 5's two.
 
-    The placement (:func:`draw_placement`); Test A's central window against its §4.5 baselines
+    The placement (:func:`draw_placement`), drawn on :func:`placement_seed`'s seeds in turn until
+    a draw holds every event, at most :data:`MAX_PLACEMENT_DRAWS` times (amendment 2026-12-18,
+    first entry); only a draw that gives up (:class:`PlacementNotDrawnError`) is drawn again, and
+    the draws taken are the record's ``placement_draws``. Test A's central window against its §4.5 baselines
     and the period rule's halves on the placed events' tiles, shadows weeks of the tuning set;
     Phase 5's central joint headline against its own exact-set baselines, read event by event, and
     its period reading. ``processed_dir`` is the tuning archive; ``window_of`` stands in for it on a
@@ -516,6 +564,8 @@ def read_placement(
     ------
     ProtocolViolationError
         If ``n_permutations`` is below §7's B = 10,000 without an ``exploratory_reason``.
+    PlacementNotDrawnError
+        If all :data:`MAX_PLACEMENT_DRAWS` draws give up.
     RuntimeError
         If the period rule's blocks are not the placement's own events and shadow weeks.
     """
@@ -524,15 +574,26 @@ def read_placement(
         context="§6.8.2 on the tuning set, one placement",
         exploratory_reason=exploratory_reason,
     )
-    placement = draw_placement(
-        registry,
-        planned,
-        index=index,
-        first_day=first_day,
-        last_day=last_day,
-        tau=tau,
-        rng=np.random.default_rng(seed_of(PLACE)),
-    )
+    placement: Placement | None = None
+    draws = 0
+    while placement is None:
+        draws += 1
+        try:
+            placement = draw_placement(
+                registry,
+                planned,
+                index=index,
+                first_day=first_day,
+                last_day=last_day,
+                tau=tau,
+                rng=np.random.default_rng(placement_seed(seed_of, draws)),
+            )
+        except PlacementNotDrawnError as gave_up:
+            if draws >= MAX_PLACEMENT_DRAWS:
+                raise PlacementNotDrawnError(
+                    f"replicate {replicate}: all {draws} whole draws of the placement gave up; "
+                    f"the last: {gave_up}"
+                ) from gave_up
 
     def int_seed(code: int) -> int:
         return int(seed_of(code).generate_state(1)[0])
@@ -623,6 +684,7 @@ def read_placement(
         fell_back=len(central5.fell_back),
         redraws=dict(placement.redraws),
         period_tiles=blocks.sharing_record(),
+        placement_draws=draws,
     )
 
 

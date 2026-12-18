@@ -24,7 +24,9 @@ Steps
 - ``run --task K --tasks N --out DIR``: the placements p with p mod N = K not yet recorded, each
   read through production and written once to ``DIR/placements/<p>.json`` as
   ``{"git_commit", "record"}``. Resumable. ``--pilot M`` reads only the first M of them, for a
-  timing pilot.
+  timing pilot. A placement that fails does not stop the others: each that finishes is recorded,
+  and the step then exits with the first failure, by placement (amendment 2026-12-18, first
+  entry; before it, one failure discarded every placement still being read).
 - ``compose --out DIR``: every placement's record at this commit, composed by
   :func:`gcpsig.controls.runners.null_control_verdict.compose_null_control`; the verdict written
   once to ``DIR/shuffled_event.json`` and read back as the gate re-derives it.
@@ -58,6 +60,10 @@ Usage::
 References
 ----------
 - ``docs/pre_registration.md`` §6.8 item 2, Appendix A ("Phase-6 null-control replicates").
+- ``docs/amendments.md`` 2026-12-18 (first entry): a placement that cannot hold every event is drawn
+  again (:func:`gcpsig.controls.runners.shuffled_event.read_placement`), and a failed placement no
+  longer discards the task's others.
+- ``docs/phase6_diagnostics.md`` 2026-12-18: the run that stopped, and why.
 - ``docs/amendments.md`` 2026-11-26 (fourth entry); 2026-11-29 (eighth and tenth entries).
 """
 
@@ -307,7 +313,12 @@ def _one(placement: int) -> dict[str, Any]:
 
 
 def cmd_run(args: argparse.Namespace) -> int:
-    """Read this task's placements not yet recorded at this commit."""
+    """Read this task's placements not yet recorded at this commit.
+
+    Every placement is read; each that finishes is recorded as it finishes. If any failed, the
+    first by placement is raised after the rest are recorded, so a resumed run reads only those
+    (amendment 2026-12-18, first entry). A record that cannot be written stops the step at once.
+    """
     commit = _start()
     out = Path(args.out)
     plan = _plan(out)
@@ -352,15 +363,31 @@ def cmd_run(args: argparse.Namespace) -> int:
         elapsed = time.monotonic() - started
         print(f"placement {record['replicate']}: recorded at {elapsed:.0f} s", flush=True)
 
+    failed: dict[int, Exception] = {}
     if args.workers <= 1:
         for p in todo:
-            write(_one(p))
+            try:
+                record = _one(p)
+            except Exception as error:  # raised below, after the rest are recorded
+                failed[p] = error
+                continue
+            write(record)
     else:
         context = multiprocessing.get_context("fork")
         with ProcessPoolExecutor(max_workers=args.workers, mp_context=context) as pool:
-            futures = [pool.submit(_one, p) for p in todo]
+            futures = {pool.submit(_one, p): p for p in todo}
             for future in as_completed(futures):
-                write(future.result())
+                try:
+                    record = future.result()
+                except Exception as error:  # raised below, after the rest are recorded
+                    failed[futures[future]] = error
+                    continue
+                write(record)
+    for p, failure in sorted(failed.items()):
+        print(f"placement {p}: failed, {type(failure).__name__}: {failure}", file=sys.stderr)
+    if failed:
+        print(f"{len(failed)} of {len(todo)} placements failed; the rest are recorded", flush=True)
+        raise failed[min(failed)]
     return 0
 
 

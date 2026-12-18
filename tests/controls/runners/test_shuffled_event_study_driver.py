@@ -442,6 +442,53 @@ class TestTheLockInReaderIsTheStudy:
             "partial_overlaps": [overlap.record()],
         }
 
+    def test_a_placement_drawn_again_is_read_as_its_drawing_seed_s_and_counts_its_draws(
+        self, index: Any, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """§6.8 item 2 as amended 2026-12-18 (first entry): "The placement read is the first that
+        holds every event, and the number of fresh draws is recorded and reported." Its seed is
+        the placement's third, the second child ``SeedSequence.spawn`` gives the placement's own;
+        every other draw (Test A's, the period rule's, Phase 5's) is the placement's own code,
+        whichever draw held. Oracle: the reader on a ``seed_of`` whose PLACE seed is that child,
+        with nothing planted, which draws once; here the first two draws are planted give-ups
+        before the real draw. The records agree in every field but ``placement_draws``."""
+        from dataclasses import replace
+
+        from gcpsig.controls.runners import shuffled_event as se
+
+        registry, planned = _small()
+        archive = driver.SyntheticArchive(index, (9,))
+
+        def own(code: int) -> np.random.SeedSequence:
+            seed: np.random.SeedSequence = driver._seq(11, 0, 3, code)
+            return seed
+
+        third = own(se.PLACE).spawn(2)[-1]
+        kw: dict[str, Any] = {
+            "index": archive.index,
+            "processed_dir": None,
+            "c_phi": driver.C_PHI,
+            "n_permutations": driver.B,
+            "exploratory_reason": driver.REASON,
+            "null_table": _table(),
+            "window_of": archive.window,
+        }
+        reference = se.read_placement(
+            registry, planned, seed_of=lambda code: third if code == se.PLACE else own(code), **kw
+        )
+        real, calls = se.draw_placement, []
+
+        def draw(*args: Any, **kwargs: Any) -> Any:
+            calls.append(1)
+            if len(calls) <= 2:
+                raise se.PlacementNotDrawnError("planted: this draw gives up")
+            return real(*args, **kwargs)
+
+        monkeypatch.setattr(se, "draw_placement", draw)
+        got = se.read_placement(registry, planned, seed_of=own, **kw)
+        assert (reference.placement_draws, got.placement_draws) == (1, 3)
+        assert replace(got, placement_draws=1) == reference
+
     def test_an_event_short_of_five_shadow_weeks_is_read_centrally_and_counted(self) -> None:
         """§5.3 as amended 2026-11-25, and the module's rule: an event with fewer than five
         admissible shadow weeks leaves the period rule, is read on the central rule only and is

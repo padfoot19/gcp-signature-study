@@ -2810,17 +2810,23 @@ commitments:
     source: >
       docs/pre_registration.md §6.8 item 2 ("Apply the tuning-set event windows to new dates
       within tuning, each event's time of day kept", as amended by docs/amendments.md 2026-11-29,
-      tenth entry), §10 (its Test-A arm blocks lock-in), §7.8 D2 (it is the
+      tenth entry, and 2026-12-18, first entry: the whole-placement redraw), §10 (its Test-A arm
+      blocks lock-in), §7.8 D2 (it is the
       within-era exchangeability check) and D3 (one of the two real-archive pre-lock inputs)
     statement: >
       The shuffled-event control applies the tuning-set event windows to new dates within the
       tuning set, time of day kept, each replicate one placement of the set's events under §6.8
       item 2's rules on the one tuning archive; builds their §4.5 matched baselines from the
       real archive, runs Test A (and the Phase-5 arm) on each placement, and K-S-tests the
-      resulting null p-values for uniformity over at least 200 replicates.
+      resulting null p-values for uniformity over at least 200 replicates. When an event, or the
+      placement's matching, gives up after 10,000 draws, the whole placement is drawn again from
+      the start on a seed of its own derived from the placement's, up to 100 times; the placement
+      read is the first that holds every event, and the number of draws is recorded and reported.
     status: implemented
     symbols:
       - gcpsig.controls.runners.shuffled_event.read_placement
+      - gcpsig.controls.runners.shuffled_event.placement_seed
+      - gcpsig.controls.runners.shuffled_event.MAX_PLACEMENT_DRAWS
       - gcpsig.controls.runners.shuffled_event.lock_in_seeds
       - gcpsig.controls.runners.shuffled_event.lock_in_echo
       - gcpsig.controls.runners.null_control_verdict.compose_null_control
@@ -2835,6 +2841,23 @@ commitments:
       - scripts/study1_shuffled_event_control.py
       - src/gcpsig/controls/runners/aggregator.py
     note: >
+      2026-12-18: THE LOCK-IN RUN STOPPED, AND THE REDRAW IS BUILT (amendment 2026-12-18, first
+      entry; docs/phase6_diagnostics.md 2026-12-18). Vanda 1772358 read 59 of the 200 placements
+      at fea3f11b and both tasks refused: placements 25, 105, 117, 138, 142, 145, 152, 153, 194
+      and 198 cannot place event 25 (64 clear shifts of 488, all covered by the 22 events placed
+      before it), and each seed fails the same way every time. read_placement now draws such a
+      placement again on placement_seed(seed_of, a): draw 1 the placement's own PLACE seed, so the
+      190 that drew are drawn as before; draw a >= 2 the (a - 1)-th child SeedSequence.spawn gives
+      it; only PlacementNotDrawnError is drawn again; MAX_PLACEMENT_DRAWS = 100; the record's
+      placement_draws counts the draws. draw_placement's own give-up, which the era check reads,
+      is unchanged. The driver's run step now records every placement that finishes and exits
+      with the first failure after the rest. Tests: test_shuffled_event.py
+      TestTheLockInReaderDrawsAWholePlacementAgain (the seeds against numpy's spawn; a four-day
+      geometry where some seeds leave an event nowhere, through the real reader; the limit; only
+      a give-up redrawn), test_shuffled_event_study_driver.py (a redrawn record equals the
+      drawing seed's read), test_shuffled_event_control_driver.py (a failed placement costs the
+      task none of its others, one process and the pool); each call site mutated, every mutant
+      killed. In R′'s diff, to be re-run at R′.
       2026-11-30: BUILT, NOT RUN. scripts/study1_shuffled_event_control.py and
       scripts/hpc/lockin/study1_shuffled_event_control.pbs (pinned at R) read the 200 placements
       on the real tuning archive through read_placement, each at lock_in_seeds(p) (RNG_SEED,
@@ -10606,6 +10629,50 @@ commitments:
       record gives 7.3119 as ΣZ/√n, a departure of 0.0019, beyond rounding. The outcome report
       does not carry it (main_set_outcome reads Phase1Reading for reproduced alone); the verdict
       is where it is reported.
+
+  - id: s1-lockin-control-fix-route-before-k
+    study: 1
+    source: >
+      docs/pre_registration.md, the Lock-in clause ("A new registration commit R′ before K, when
+      R's code cannot complete a lock-in control"), added by docs/amendments.md 2026-12-18 (first
+      entry)
+    statement: >
+      If R's code cannot complete a lock-in control, the fix uses the route of a new registration
+      commit R′, made, recorded, filed on OSF and checked as for a failure of §11's check 2, with
+      "the commit at which check 2 failed" read as the commit at which the failure was found.
+      Before K, no lock record names a verdict, so a verdict written at R or after it, and before
+      R′, carries over when its import tie, read against R′, passes and the fix changes no file of
+      R's under configs/. Every other lock-in verdict is re-run at R′'s code, and the report states
+      which verdicts carried over and which were re-run.
+    status: implemented
+    symbols:
+      - gcpsig.controls.runners.aggregator.carry_over_reading
+      - gcpsig.audit.post_lock_freeze.calibration_in_force
+      - gcpsig.audit.post_lock_freeze.fix_failures
+    exercised_by:
+      - tests/controls/runners/test_carry_over.py
+    wired_into:
+      - src/gcpsig/controls/runners/aggregator.py
+      - scripts/study1_lock_k.py
+    note: >
+      FILED AND BUILT 2026-12-18 with the amendment, the owner's decision of that day, when
+      §6.8.2's lock-in run could not be completed by R's code (s1-shuffled-event-control).
+      carry_over_reading reads R′ as made before K when calibration_in_force over the chain up to
+      R finds no commit, or finds one that descends from R′ (the first commit of HEAD's history to
+      add configs/registered.yaml is then K′, so the reading does not change when K′ is made);
+      where git cannot say, the one found is read as K. A verdict whose git_commit git reads as a
+      full hash, R (the header's first) or a descendant of R and an ancestor of the registration
+      commit in force, may then carry over, by the import tie read against the one in force and
+      the configs/ clause read over every fix since R. Counted from R, not from the commit before
+      (the owner's decision the same day, before R′ was pushed): before K no lock record names a
+      carried verdict again. Tests: test_carry_over.py TestBeforeK (a verdict at R and one
+      between R and R′ carry over; the touched one is re-run or refused by its tie; one written
+      before R, one off R′'s history and one whose commit git cannot read are refused; a fix
+      under configs/ carries nothing over; K′ made after R′ leaves the reading as it was; a
+      second fix before K carries over what the first carried, and a first fix under configs/
+      still holds at the second; the gate and the K step read it), each call site mutated, every
+      mutant killed. Unlike the check-2 route, this code is not part of R: it is in R′'s diff,
+      declared under the entry.
 
   - id: s1-phase1-post-r-code-fix-route
     study: 1
