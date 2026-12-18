@@ -6553,3 +6553,28 @@ Neither is a re-cut. Any change to a cut or a region would be a separate, dated 
 - **The working copy.** `~/gcpsig-shuffled`'s job file had one uncommitted edit, `PRECOMMIT_SHA` set to R in place of the committed placeholder `set-at-R`, as the Lock-in clause has `.pbs` edits after R made in the working copy only. The diagnostic did not read that file.
 
 **Decides.** Nothing by itself. It is the basis of amendment 2026-12-18 (first entry): §6.8 item 2's whole-placement redraw, and the Lock-in clause's route for a lock-in control R's code cannot complete.
+
+## 2026-12-18 (second entry) — §6.8.2's re-run at R′: the cleaning remade byte-identical, and 27 tests that read the live header, fixed in tests/ only
+
+**Status of analysis at time of measurement:** after R′ (`b38e5a44`, amendment 2026-12-18, first entry), filed on OSF as the registration's first update, and after the header commit recording it (`2acecc6a`). Before K. No main-set file has been requested.
+
+**Why.** R′ moves §6.8.2's code, so its verdict is re-run at R′, on a tuning-set cleaning made at its own commit (amendment 2026-12-18, first entry, "What carries over, and what is re-run"). Before the re-run, the header commit's tests were run, and 27 failed.
+
+**What ran.**
+- **The copies.** `~/gcpsig-p1run-rp` and `~/gcpsig-shuffled-rp` on Vanda, cloned at `2acecc6a` by git bundle (Vanda's read-only deploy key reaches the old repository only). Each has its own `uv sync --frozen` environment, with the same 40 packages as the first runs' copies. Each job file has one uncommitted edit, `PRECOMMIT_SHA` set to R′ in place of `set-at-R`, as the Lock-in clause has `.pbs` edits after R made in the working copy only.
+- **The cleaning.** Vanda `1776726` (charged, 1 core, 7 min 9 s, exit 0), the tuning span from the raw files fetched on 2026-12-16 (`~/s1_phase1_run/raw`), into `~/s1_phase1_run_rp/tuning_archive`.
+- **The plan.** Vanda `1776727` (charged, 1 core, 11 s, exit 0): 41 tuning events, 200 placements, at c = 0.5 from the event-set verdict.
+- **The run.** Vanda `1776728[0–1]`, the free queue, 2 × 12 cores, after the plan.
+- **The tests.** The header commit's own selection (`scripts/hpc/gate/affected_tests.py --base origin/main`, 66 files) on Vanda gate at `2acecc6a`: 27 failed, 5,206 passed.
+
+**Result.**
+- **The cleaning is byte-identical to the first.** `1998.parquet`, `1999.parquet` and both metadata files have the same SHA-256 as the cleaning made at `fea3f11b` on 2026-12-16. Its record differs from that one's only in the copy's path, the commit and the registration commit it names.
+- **The plan is identical** to the first run's, but for the cleaned archive's path.
+- **The 27 failures had one cause.** They are in `tests/controls/runners/test_lock_k_driver.py` (26) and `tests/supervised/test_demotion_drafts.py` (1), both through the `tied` fixture, which stands this repository's HEAD for R. It pointed the K driver's header reading at HEAD, but not the gate's own, which reads the real `docs/pre_registration.md`. With R′ recorded there, the gate applied the carry-over reading to the made-up verdicts (`git_commit` "deadbeef") and refused each one. Before the header commit, they passed: with R alone recorded, there is no carry-over to read. The gate was right; the fixture had a gap. `tests/conftest.py`'s `gate_before_r` closed the same gap for R's own header commit (215 tests, 2026-12-16).
+- **The fix, tests only.** The `tied` fixture now points the gate at a copy of the pre-registration whose header records HEAD alone, as R. Locally, at `2acecc6a`, `test_demotion_drafts.py` passes 33 and `test_lock_k_driver.py` 72. On Vanda gate `1776815`, the 66 files with the nine below, 75 in all, from the working tree at `2acecc6a` with the fix: 6,082 passed, 8 skipped, 3 xfailed. No result imports a test file, and the K check holds only `src/gcpsig/` and `configs/` between R′ and K. The owner decided on 2026-12-18 that this fix goes on main without a further registration commit, which waives, for `tests/` alone, the working rule of nothing outside `docs/` between R′ and K.
+
+**Limits.**
+- **The selection missed nine files.** The 66 did not include nine test files that also reach the gate or the K step: `test_battery_rederive.py`, `test_carry_over.py`, `test_lock_record.py`, `test_phase4_anomaly_scan.py`, `test_phase4_enrichment_control.py`, `test_pseudorandom_control_driver.py`, `test_shuffled_event_control_driver.py` (under `tests/controls/runners/`), `tests/controls/test_phase4_run_driver.py` and `tests/supervised/test_lock_in_demotions.py`. The selection does not see that the gate reads `docs/pre_registration.md` while it runs. The fix's own run, above, includes them. The selection script is not changed here: it is outside `docs/` and `tests/`.
+- **No full suite has run at `2acecc6a`** (the owner's rule of 2026-12-15).
+
+**Decides.** That the 27 failures are a test-fixture gap and not a defect of the gate, and so the fix is confined to `tests/`. It moves no registered value and no verdict.

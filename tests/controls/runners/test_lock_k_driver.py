@@ -7,10 +7,13 @@ Oracles, by part:
   moved; a K file committed; a branch off R), as ``tests/audit/test_post_lock_freeze.py`` builds
   its own.
 - **The whole step**: this repository's HEAD as R, the lock-in gate's all-pass directory tied to
-  HEAD's blobs (``test_aggregator.py``'s import-tie helpers), and the committed header read as
-  recording that R (the driver's :func:`~gcpsig.audit.post_lock_freeze.committed_registration`
-  answering HEAD, since this repository's own header is a draft; how the driver reads the header
-  is tested on the scratch repository). The files K writes go under ``tmp_path`` too: the
+  HEAD's blobs (``test_aggregator.py``'s import-tie helpers), and the header read as recording
+  that R alone: the driver's :func:`~gcpsig.audit.post_lock_freeze.committed_registration`
+  answers HEAD, and the gate reads a copy of the pre-registration whose header records HEAD as R
+  and nothing after it. This repository's own header records R and a later registration commit
+  R′ (amendment 2026-12-18, first entry), which engages the gate's carry-over reading; that
+  reading has tests of its own (``test_carry_over.py``), and how the driver reads the header is
+  tested on the scratch repository. The files K writes go under ``tmp_path`` too: the
   repository's ``configs/`` is never written (CLAUDE.md: absent pre-lock). The values are read
   back with the loader and compared with the writer's composition of the same directory.
 - **Never commits**: HEAD and ``git status`` of this repository before and after, and the source:
@@ -290,9 +293,15 @@ class TestTheDriverRunsGitReadOnly:
 
 
 @pytest.fixture
-def tied(verdict_dir: Path, monkeypatch: pytest.MonkeyPatch) -> str:
-    """The all-pass directory tied to this repository's HEAD, which stands for R, the committed
-    header read as recording it.
+def tied(
+    verdict_dir: Path, monkeypatch: pytest.MonkeyPatch, tmp_path_factory: pytest.TempPathFactory
+) -> str:
+    """The all-pass directory tied to this repository's HEAD, which stands for R, the header read
+    as recording it alone: by the driver (``committed_registration``) and by the gate (its
+    ``_PREREG_PATH``, a copy of the pre-registration with the header's hashes removed and HEAD
+    recorded as R). Without the second, the gate read the real header, and from the commit that
+    recorded R′ on (2026-12-18) it applied the carry-over reading to the made-up verdicts here and
+    refused every one: 27 tests, in this file and ``test_demotion_drafts.py``.
 
     HEAD stands for R after K is committed too, so K's two files are then read as not yet there;
     every other freeze failure is the real one. ``TestRAndTheFreeze`` holds the refusal of a K
@@ -300,6 +309,7 @@ def tied(verdict_dir: Path, monkeypatch: pytest.MonkeyPatch) -> str:
     head, manifest = _aggregator_suite._tied_manifest()
     _aggregator_suite._tie_every_verdict(verdict_dir, manifest)
     monkeypatch.setattr(driver, "committed_registration", lambda _repo, commit="HEAD": head)
+    _gate_reads_head_as_r(monkeypatch, tmp_path_factory, head)
     real_freeze = driver.freeze_failures
     k_is_there = {f"{rel} is already committed" for rel in driver.K_FILES}
     monkeypatch.setattr(
@@ -309,6 +319,21 @@ def tied(verdict_dir: Path, monkeypatch: pytest.MonkeyPatch) -> str:
     )
     stand_in_the_start(monkeypatch, head)
     return head
+
+
+def _gate_reads_head_as_r(
+    monkeypatch: pytest.MonkeyPatch, tmp_path_factory: pytest.TempPathFactory, head: str
+) -> None:
+    """Point the gate at a copy of the pre-registration whose header records ``head`` as R alone."""
+    from gcpsig.controls.runners import aggregator
+
+    real = aggregator._PREREG_PATH.read_text(encoding="utf-8")
+    header, rule, body = header_without_r(real).partition("\n---")
+    copy = tmp_path_factory.mktemp("head_as_r") / "pre_registration.md"
+    copy.write_text(
+        f"{header}\nThe registration commit R is `{head}`.\n{rule}{body}", encoding="utf-8"
+    )
+    monkeypatch.setattr(aggregator, "_PREREG_PATH", copy)
 
 
 def _run(verdicts: Path, tmp_path: Path, head: str, *extra: str) -> tuple[int, Path]:
