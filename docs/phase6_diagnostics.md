@@ -6578,3 +6578,45 @@ Neither is a re-cut. Any change to a cut or a region would be a separate, dated 
 - **No full suite has run at `2acecc6a`** (the owner's rule of 2026-12-15).
 
 **Decides.** That the 27 failures are a test-fixture gap and not a defect of the gate, and so the fix is confined to `tests/`. It moves no registered value and no verdict.
+
+## 2026-12-18 (third entry) — §6.8.2's lock-in verdict at R′: the Test-A arm passes; the Phase-5 arm fails on its central joint stream, K–S p 0.020 against 0.025
+
+**Status of analysis at time of measurement:** after R′ (`b38e5a44`, amendment 2026-12-18, first entry) and the header commit recording it (`2acecc6a`), before K. No main-set file has been requested. The tuning set is cleaned at `2acecc6a`, byte-identical to the 2026-12-16 cleaning (second entry above).
+
+**Why.** §6.8.2's shuffled-event control is one of the null controls the lock-in gate reads at K (§6.8 item 2, §10). This is its registered run, at R′.
+
+**What ran.**
+- **Code.** The clone `~/gcpsig-shuffled-rp` on Vanda at `2acecc6a`. Its job file's one working-copy edit sets `PRECOMMIT_SHA` to R′; `src/` and the driver equal R′'s.
+- **Jobs.**
+  - Plan `1776727`: 41 events, 200 placements, c = 0.5 (`plan.json` sha256 `1562ac0bb6ec68adfbe491de9474ebe42c3beacd57907a0dbaea71e1fa041f4d`).
+  - Run `1776728[0–1]`, on Vanda's free queue (`cpu_parallel`, charge 0), 2 × 12 cores: 4 h 41 min and 4 h 31 min wall, 99.3 core-hours of CPU in all, 5.0 GB peak each, exit 0.
+  - Compose `1779218`, 1 core, 14 s, exit 0.
+- **Output.** `~/s1_shuffled_event_rp/shuffled_event.json`, sha256 `a0db93e1d892eaa50952ef6c778dff72af17f13deabca8c6e6aa0580ee817599`, at `2acecc6a`. All 200 placements are recorded at that commit, on the real tuning archive (`synthetic_stand_in` false). Nothing is copied into a repository path.
+
+**Result.**
+- **Placements.** Every placement holds all 41 events. 190 drew on their own seed. The other 10 (25, 105, 117, 138, 142, 145, 152, 153, 194 and 198, the ten the first entry of this date named) each drew once more, on a seed derived from their own. Redraws by cause, over all 200: registered 12,014 (in all 200 placements), placement 1,816 (in 190), admission 300 (in 154), unmatched 23 (in 21).
+- **Test-A arm: passes.** Each stream is read at α/3; 18 or more of 200 below 0.05 fails.
+
+  | stream | K–S D | K–S p | below 0.05 | |
+  |---|---|---|---|---|
+  | central window | 0.0538 | 0.589 | 16 | passes |
+  | period, sign-keeping | 0.0579 | 0.495 | 12 | passes |
+  | period, sign-flipping | 0.0431 | 0.837 | 9 | passes |
+
+- **Phase-5 arm: fails.** Each stream is read at α/2 = 0.025; 17 or more of 200 below 0.05 fails.
+
+  | stream | K–S D | K–S p | below 0.05 | |
+  |---|---|---|---|---|
+  | central M_b joint headline | 0.1063 | 0.0201 | 8 | **fails** (K–S) |
+  | period reading | 0.0418 | 0.861 | 8 | passes |
+
+  The exact K–S cut-off at n = 200 and 0.025 is D = 0.1038 (`scipy.stats.kstwo`).
+- **D⁽²⁾:** K–S p = 0.859. Reported; gates nothing.
+- **Where the central stream departs.** The largest gap is at p = 0.314: 84 of the 200 p-values lie at or below it, where 62.7 are expected. By tenths of [0, 1]: 19, 28, 28, 23, 15, 12, 12, 21, 23, 19, against 20 each. Only 8 lie below 0.05, against 10 expected. The excess is between 0.1 and 0.4, not at the smallest p-values.
+- **Beside it.** §6.8.1's Phase-5 arm passed at `fea3f11b` on the pseudorandom clone: central K–S p = 0.446 (9 of 200), period 0.782 (7 of 200).
+
+**Limits.**
+- **One archive.** Every placement re-reads the 1998–1999 tuning archive, which holds about ten placements disjointly. The 200 p-values are therefore not independent, and the shape cannot separate chance from a real departure of Phase 5's null on real data. The registered expectation is that a calibrated pipeline fails this arm about 1 time in 10 (2026-11-29, first to third entries).
+- **Nothing more is read.** No re-run and no further test of the stream is made. The verdict is the registered one.
+
+**Decides.** Under §10's map, the Phase-5 arm's failure demotes Outcomes 1, 4, 6 and 8, and Phase 5 to exploratory supplementary analysis. The Test-A arm's pass leaves lock-in unblocked. The owner accepted the demotion as registered on 2026-12-18. It is recorded in amendment 2026-12-18 (second entry).

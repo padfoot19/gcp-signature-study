@@ -15854,3 +15854,38 @@ The other measurements below that read the period rule are re-run where the lock
 **In the same commit (R′):** `pre_registration.md` (§6.8 item 2 and the Lock-in clause), `proposal_v2.tex` and its rebuilt PDF, the fix and its tests, `docs/commitment_registry.yaml` (the §6.8.2 and route entries), and the diagnostics entry above. Reading copies are refreshed and md5-checked.
 
 **Status:** post-registration. Filed on OSF as an update to the registration, with R′'s diff from R and the failure, before anything runs at R′. Decided by the protocol owner on 2026-12-18.
+
+## 2026-12-18 (second entry) — §10: `§6.8.2.phase5` failed at lock-in, and Outcomes 1, 4, 6 and 8 leave the confirmatory set, and Phase 5 is demoted
+
+**Status of analysis at time of amendment:** after the registration commit R′ (`b38e5a44`, amendment 2026-12-18, first entry) and the header commit recording it (`2acecc6a`), before K. No main-set file has been requested. §6.8.2's lock-in verdict is composed at `2acecc6a` from its 200 placements (`shuffled_event.json`, sha256 `a0db93e1d892eaa50952ef6c778dff72af17f13deabca8c6e6aa0580ee817599`). The lock-in gate has not yet run: it runs at K on the verdict files the calibration lock record pins.
+- **Found by:** §6.8.2's verdict, composed by Vanda job `1779218` on 2026-12-18, which records `phase5_passed = False`. The measurement is `docs/phase6_diagnostics.md` 2026-12-18 (third entry).
+- **Decided:** by §10's map as registered. The owner read the verdict on 2026-12-18 and accepted the demotion as registered, after being shown the margin (below). Amending the arm or re-running the control was not taken. This entry records the demotion before K, as §10 requires of each demoting row. At K, the K step drafts the same demotion from the gate's `lock_in_demotions.json` (`gcpsig.supervised.demotion_drafts`). That draft is checked against this entry and not committed a second time.
+
+**Sections affected:**
+- `pre_registration.md` §10: its map is applied as written, and no text of it changes.
+- **No cascade into `proposal_v2.tex`:** the registered map is applied and no protocol text changes.
+- `proposal_study2.tex` is not affected; this is Study 1.
+
+**What the unamended protocol would have produced:** the same demotion: the map is the registered protocol, and this entry changes nothing in it.
+
+**The demotion.**
+- **Failing control:** `§6.8.2.phase5`, the Phase-5 arm of §6.8.2's shuffled-event control.
+- **What failed:** the central M_b joint headline's null stream fails the K–S test at α/2 = 0.025: D = 0.1063 over 200 placements, p = 0.0201. The exact cut-off at 200 is D = 0.1038. Its rate conjunct passes, with 8 of 200 below 0.05, where 17 or more fails. The period reading's stream passes both tests (K–S p = 0.861, 8 of 200).
+- **What did not fail:** the Test-A arm passes all three of its streams, each at α/3: the central window (K–S p = 0.589, 16 of 200), the sign-keeping half (0.495, 12) and the sign-flipping half (0.837, 9). So lock-in is not blocked (§10: only a Test-A arm failure blocks it). D⁽²⁾ reads K–S p = 0.859; it is reported and gates nothing.
+- **Demoted:** Outcomes 1, 4, 6 and 8. Each leaves the confirmatory set; one whose other conditions the data meet is reported as exploratory, naming this control, not in a modified confirmatory form, and is an entry of the multiple-comparison ledger (§12.1), per §10's first bullet.
+- **Phase demoted:** Phase 5, to exploratory supplementary analysis: the failed control is its own Type-I calibration, so it is reported descriptively rather than inferentially, in its own tables, with the failure stated beside it, and its tests are not ledger entries, per §10's first bullet.
+
+**Reported beside the demotion** (the write-up states each):
+- **The margin:** K–S p = 0.0201 against 0.025; D = 0.1063 against 0.1038.
+- **Where the stream departs:** at its largest gap, 84 of the 200 p-values lie at or below 0.314, where about 63 are expected. Only 8 lie below 0.05, where 10 are expected. The excess is between 0.1 and 0.4, not at the smallest p-values.
+- **The other null control:** §6.8.1's Phase-5 arm passed at `fea3f11b`, on the project's pseudorandom clone (central K–S p = 0.446, 9 of 200; period 0.782, 7 of 200).
+- **The registered expectation:** a calibrated pipeline fails this arm about 1 time in 10 (0.093 on independent synthetic replicates; 0.10 ± 0.03 when every placement re-reads one archive, `docs/phase6_diagnostics.md` 2026-11-29, first to third entries).
+- **What it cannot tell apart:** every placement re-reads the one tuning archive, which holds about ten placements disjointly. So the 200 p-values are not independent, and the shape cannot separate chance from a real departure of Phase 5's null on real data.
+
+**Measurements affected:**
+- `docs/phase6_diagnostics.md` 2026-12-18 (third entry) — **basis**.
+- `docs/phase6_diagnostics.md` 2026-11-29 — **unaffected**: a demotion changes no construction, so the arm's measured false-block rate reads as before.
+- `docs/phase6_diagnostics.md` 2026-11-29 (second entry) — **unaffected**, for the same reason.
+- `docs/phase6_diagnostics.md` 2026-11-29 (third entry) — **unaffected**, for the same reason.
+
+**Status:** post-registration, before K. Decided by the protocol owner on 2026-12-18: §10's map applied as registered.
