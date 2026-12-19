@@ -15889,3 +15889,36 @@ The other measurements below that read the period rule are re-run where the lock
 - `docs/phase6_diagnostics.md` 2026-11-29 (third entry) — **unaffected**, for the same reason.
 
 **Status:** post-registration, before K. Decided by the protocol owner on 2026-12-18: §10's map applied as registered.
+
+## 2026-12-19 — §10: §6.9.9's power validation falls short at lock-in, and §6.9.9 is demoted to exploratory; lock-in goes ahead
+
+**Status of analysis at time of amendment:** after the registration commit R′ (`b38e5a44`, amendment 2026-12-18, first entry) and the header commit recording it (`2acecc6a`), before K. No main-set file has been requested. §6.9.9's validation verdict is composed at `2acecc6a` from its seven search runs and two final runs (`mask_family_validation.json`, sha256 `aaca3fb379c8f491473c4679a22ee35936630307c037f8de0d75c1474ce5312e`). The lock-in gate has not yet run: it runs at K on the verdict files the calibration lock record pins.
+- **Found by:** §6.9.9's validation verdict, composed by Vanda job `1782599` on 2026-12-19, which records `passed = False` with the reason "the magnitude tier fires on 0.3775 of instrumental sets, below 0.80". The measurement is `docs/alternatives_diagnostics.md` 2026-12-19.
+- **Decided:** by §6.9.9's Calibration paragraph and §10's bullet for a primary battery test, as registered: a power shortfall demotes §6.9.9 to exploratory, a base Outcome 8 then routes to §7.5, and lock-in goes ahead. The owner read the verdict on 2026-12-19. Nothing is re-run and no cut moves. This entry records the demotion before K, as §10 requires. At K, the K step drafts the same demotion from the gate's `lock_in_demotions.json` (`gcpsig.supervised.demotion_drafts`). That draft is checked against this entry and not committed a second time.
+
+**Sections affected:**
+- `pre_registration.md` §6.9.9, §7.7 and §10: §6.9.9's Calibration paragraph and §10 are applied as written, and §7.7's rules run without §6.9.9, as §10 provides; no text of any of them changes.
+- **No cascade into `proposal_v2.tex`:** the registered rule is applied and no protocol text changes. Its §7.5 already demotes a battery primary test that fails its power calibration.
+- `proposal_study2.tex` is not affected; this is Study 1.
+
+**What the unamended protocol would have produced:** the same demotion: the rule is the registered protocol, and this entry changes nothing in it.
+
+**The demotion.**
+- **Failing validation:** §6.9.9's synthetic power validation (§6.9.9, "The validation"), on the battery lock's central plan (sha256 `84ab093eccd50e53b2e11ba85e8a6741faa7b13675c13be3db8f440650737fc3`), at the point where Phase 5's central reading rejects the genuine simulation in 0.80 of sets: 8.836 × ρ_w.
+- **What failed:** the magnitude tier fires on 151 of 400 instrumental sets, 0.3775 (Wilson 95% 0.331 to 0.426), where 0.80 is required.
+- **What did not fail:** on the genuine sets it fires on 26 of 400, 0.065. A one-sided exact binomial test does not show that above 0.05 (p = 0.106), so this conjunct passes. The point search found its crossing inside the grid, so the validation could be read.
+- **Demoted:** §6.9.9, to exploratory. It is reported descriptively and excluded from §7.7's attribution rules, per §10's bullet. A base Outcome 8 engages §6.9.9 alone, so with it left out no test is engaged: rule 4 reports the result under §7.5 with the caveat that the battery could not have attributed it (§7.7, scope).
+- **What it does not change:** no confirmatory outcome. §6.9.9 is engaged only for a base Outcome 8, and Outcome 8 left the confirmatory set by amendment 2026-12-18 (second entry). §6.9.1 to §6.9.4 do not read §6.9.9, and §9.4's battery runs as before: its lock records §6.9.9's `passed` as false and leaves the test out.
+
+**Reported beside the demotion** (the write-up states each):
+- **The shortfall:** 0.3775 [0.331, 0.426] against 0.80, at 8.836 × ρ_w.
+- **The test responds, but too weakly:** the median mask p is 0.082 on the instrumental sets and 0.47 on the genuine sets. The tier detects the family-structured correlation in the right direction, but at the edge of Phase 5's detection window it catches it in about 4 sets of 10.
+- **What it means for a reading of Phase 5:** a hardware route through the egg masks to an Outcome-8 pattern is not ruled out by §6.9.9. At this power, a magnitude tier that does not fire could not have cleared it.
+- **What a pass could have given:** the sign tier is gated, since the archive carries no per-egg mask-phase offset. So even a validated §6.9.9 could only have reported a device-family difference, not the mask-phase route.
+- **What the validation did not cover:** an Outcome 8 the period reading carries, since generator (v) was injected over the central windows (§6.9.9).
+
+**Measurements affected:**
+- `docs/alternatives_diagnostics.md` 2026-12-19 — **basis**.
+- `docs/alternatives_diagnostics.md` 2026-12-04 — **unaffected**: a demotion changes no construction. Its provisional point, 8.739 × ρ_w, was where the lock-in search started, and that search re-found the crossing at 8.836.
+
+**Status:** post-registration, before K. §6.9.9's Calibration paragraph and §10 applied as registered; recorded at the protocol owner's request on 2026-12-19.

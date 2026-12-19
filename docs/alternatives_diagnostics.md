@@ -1851,3 +1851,68 @@ for n in (37, 50, 65):
     p = binom.cdf(int(0.30 * cells), cells, q)
     print(f"exact: {n} eggs, cell rate {q:.4f}: P(tile passes) = {p:.2e}; P(block of {TILES} keeps any) = {1-(1-p)**TILES:.4f}")
 ```
+
+## 2026-12-19 — §6.9.9's validation at lock-in: Phase 5's central reading crosses 0.80 at 8.836 × ρ_w, where the magnitude tier fires on 0.3775 of instrumental sets, below 0.80; §10 demotes §6.9.9 to exploratory
+
+**Status of analysis at time of measurement:** after R′ (`b38e5a44`, amendment 2026-12-18, first entry) and the header commit recording it (`2acecc6a`), before K. No main-set file has been requested. Synthetic sets only: no archive file is read.
+
+**Why.** §6.9.9's power validation (§6.9.9, "The validation") is a lock-in step. §9.4's battery lock reads its verdict, and the lock-in gate reads it at K. This is its registered run, on the battery lock's own central plan.
+
+**What ran.**
+- **Code.** The clone `~/gcpsig-mask699` on Vanda at `2acecc6a`; `src/` and the driver equal R′'s, and the verdict's import manifest reads clean. Its job file `scripts/hpc/calibration/study1_mask_family_validation_vanda.pbs` has two working-copy edits. `PRECOMMIT_SHA` is set to R′. The run step takes a run's name (`NAME`, passed to the driver's `--name`) as well as its index, so a run submitted beside another cannot read a shifted index once that one finishes, as happened to the period floors' runs on 2026-12-18.
+- **Input: the battery lock's central plan.** Built by `scripts/study1_battery_calibration.py plan` in the clone `~/gcpsig-batlock` at `2acecc6a`, Vanda job `1780095` (free queue, 38 s):
+  - seed 2204527941, `lock_seed("central")`;
+  - 65 eggs a year for 2000–2015;
+  - background rates (0.01, 0.01), as fixed for the lock-in run (2026-12-09);
+  - the registry snapshot of 2026-09-26 and the auxiliary files under their manifest sha256.
+
+  `central_plan.json` sha256 `84ab093eccd50e53b2e11ba85e8a6741faa7b13675c13be3db8f440650737fc3`. Checked before use with the battery lock's own readers: the seed agrees in the plan, the driver, `src/` and §6.9.9's runner. The model, egg-host, geometry, raster and coding-sheet checks all return no failure. All 508 events read are coded (κ 0.516), and §6.9.9's `lock_plan_failures` is empty. `main_thinned` holds 467 events with 37 to 65 eggs.
+- **Jobs.**
+  - Plan `1780112` (free queue): 467 events, provisional point 8.739, B = 10,000 (`plan.json` sha256 `a9350a48332d4eb2492b69a840c41fa8b4eebe6f852d0d20b222fa7b7d4e79ca`).
+  - Null table `1780122`: 36 cores, 28 min, 1,000,000 draws a key (`table.json` sha256 `e309bae8fb9edd36503b3bdae5e9b4a6c8f052b236424f285c9f415d63a5f8c3`).
+  - Seven search runs, 200 sets each:
+    - −1 `1780125`, +0 `1780126` and +1 `1780127` at 50 cores: 2 h 10 min, 2 h 9 min and 2 h 28 min;
+    - −3 `1780267`, −2 `1780268`, +2 `1780269` and +3 `1780270` at 36 cores: 5 h 14 min, 3 h 24 min, 3 h 20 min and 3 h 18 min.
+
+    A search set took 1,469 to 4,059 s on one core. −3's averaged 3,170 s, the others 1,796 to 2,141 s. Four earlier submissions, `1780123` and `1780124` (free queue) and `1780128` and `1780129`, were deleted while still queued, before any set was recorded, because no node had 50 cores free, and were resubmitted as above.
+  - Two final runs, 400 sets each, at 72 cores: `1782587` (genuine) and `1782588` (instrumental), 13 min each. A final set reads §6.9.9 alone, 115 to 166 s on one core.
+  - Compose `1782599`: 1 core, 19 s.
+
+  All exit 0. About 2.5 GB a worker at most. About 938 core-hours charged in all (search 889, table 17, finals 32), against the 1,100 to 1,700 estimated.
+- **Output.** `~/s1_mask_family_validation/mask_family_validation.json`, sha256 `aaca3fb379c8f491473c4679a22ee35936630307c037f8de0d75c1474ce5312e`, at `2acecc6a`, stream 9909. Nothing is copied into a repository path.
+
+**Result.**
+- **The point.** Phase 5's central reading rejects the genuine simulation at 0.05 in:
+
+  | multiple of ρ_w | rejections | rate |
+  |---|---|---|
+  | 4.370 | 10 / 200 | 0.05 |
+  | 5.505 | 22 / 200 | 0.11 |
+  | 6.936 | 68 / 200 | 0.34 |
+  | 8.739 | 158 / 200 | 0.79 |
+  | 11.010 | 200 / 200 | 1.00 |
+  | 13.872 | 200 / 200 | 1.00 |
+  | 17.478 | 200 / 200 | 1.00 |
+
+  The crossing, by linear interpolation in the logarithm of the multiple, is **8.836 × ρ_w**, inside the grid, so no extension was owed. The design measurement's provisional point was 8.739 (2026-12-04).
+- **The reading at 8.836 × ρ_w, 400 sets of each simulation.**
+
+  | simulation | magnitude tier fires | Wilson 95% | required | |
+  |---|---|---|---|---|
+  | instrumental | 151 / 400 = 0.3775 | 0.331 to 0.426 | ≥ 0.80 | **fails** |
+  | genuine | 26 / 400 = 0.065 | 0.045 to 0.094 | not shown above 0.05 | passes (one-sided exact binomial p = 0.106) |
+
+- **The mask p's distribution.** Quantiles at 0.10, 0.25, 0.50, 0.75 and 0.90:
+  - genuine: 0.087, 0.209, 0.47, 0.739, 0.886;
+  - instrumental: 0.006, 0.026, 0.082, 0.254, 0.466.
+
+  On the genuine sets the p's spread roughly evenly. On the instrumental sets they move well down, but not far enough to fire in 0.80 of sets at 0.05.
+- **Verdict:** `passed = False`, "the magnitude tier fires on 0.3775 of instrumental sets, below 0.80".
+
+**Limits.**
+- **Why the power is low is not measured.** Only the rates at the point were read, so it is not known how the tier's power climbs with the multiple. No further run is made. The verdict is the registered one.
+- **One synthetic family-and-phase map.** The instrumental simulation places generator (v)'s correlation on the PEAR and Orion eggs of the battery's thinned rosters, with signs from a synthetic phase map. The test's power on the archive depends on the archive's real family mix, which this does not measure.
+- **Central windows only.** Generator (v) is injected over the central windows, so an Outcome 8 the period reading carries is not validated (§6.9.9).
+- **The sign tier is not part of the validation.** It is gated for want of mask-phase metadata (§6.9.9).
+
+**Decides.** Under §6.9.9's Calibration paragraph and §10, the power shortfall demotes §6.9.9 to exploratory, a base Outcome 8 routes to §7.5, and lock-in goes ahead. No confirmatory outcome changes: Outcome 8 left the confirmatory set by amendment 2026-12-18 (second entry). §9.4's battery lock reads this verdict: its `plan` step (Vanda `1782662`, `lock.json` sha256 `3261812b2c673b8bf2487ce4551727822e717aa09857b82d4109ac920062813a`) records §6.9.9's `passed` as false. The demotion is recorded in amendment 2026-12-19.
