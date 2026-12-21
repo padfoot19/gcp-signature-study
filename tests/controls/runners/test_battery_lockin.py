@@ -9,6 +9,9 @@ Oracles, by part:
 - **The composition rule**: compositions worked by hand.
 - **The procedure**: records built by hand, each branch of amendment 2026-11-30 (second entry) and
   2026-12-04 walked, its owed runs and its verdict read against the rule's text.
+- **A power cell's stratum** (amendment 2026-12-21): compositions worked by hand, the lock-in
+  geometry's strata (``docs/alternatives_diagnostics.md`` 2026-12-21), and the ladder run without
+  the stop, whose verdict the amendment says the amended one locks.
 """
 
 from __future__ import annotations
@@ -88,10 +91,16 @@ def _null(asserted: int, minimums: Mapping[str, int], *, n: int = 250) -> list[d
     ]
 
 
-def _composition(*, families: int = 3, categories: int = 3, units: int = 40) -> bl.Composition:
+def _composition(*, units: int = 40) -> bl.Composition:
+    """A geometry every stratum of which reaches the provisional minimums and the first step.
+
+    Its strata are the ones the cells name (:data:`FAMILIES`, :data:`CATEGORIES`): a power cell's
+    stratum is read on the composition (amendment 2026-12-21). Until then they were ``F0``… and
+    ``c0``…, which no cell names, as only the count of strata reaching the minimums was read.
+    """
     return bl.Composition(
-        family_eggs={f"F{i}": [5] * 60 for i in range(families)},
-        category_events={f"c{i}": 150 for i in range(categories)},
+        family_eggs={f: [5] * 60 for f in FAMILIES},
+        category_events=dict.fromkeys(CATEGORIES, 150),
         unit_events=[100] * units,
     )
 
@@ -677,6 +686,184 @@ class TestTheFallbackLadderStartsWhereTheTestStands:
         assert v is not None and v["fallback_adopted"] is True
         under = [s for s in v["power"]["population_density"] if s["level"] == bl.FALLBACK_LEVEL]
         assert under and under[0]["minimums"] == raised
+
+
+#: The lock-in geometry's strata at ladder steps 0 to 20 (``docs/alternatives_diagnostics.md``
+#: 2026-12-21): its third family holds 185 events with four of its eggs, 4 of them with five; its
+#: third category 13 events against 199 and 122.
+_PEAR, _SHORT = FAMILIES[2], CATEGORIES[2]
+_LOCK_IN_GEOMETRY = bl.Composition(
+    family_eggs={FAMILIES[0]: [15] * 467, FAMILIES[1]: [15] * 467, _PEAR: [4] * 181 + [5] * 4},
+    category_events={CATEGORIES[0]: 199, CATEGORIES[1]: 122, _SHORT: 13},
+    unit_events=[100] * 40,
+)
+
+
+class TestAPowerCellsStratum:
+    """Amendment 2026-12-21 (§9.4, "A power cell's stratum"): §6.9.1 and §6.9.3 are demoted at the
+    first step at which, on the geometry's composition, the stratum one of their power cells
+    injects into does not reach the minimums, before power is read and at either level.
+
+    Oracles: compositions worked by hand; and the amendment's claim that the verdict is the
+    unamended ladder's but for its reasons and steps, read by running the ladder without the stop.
+    """
+
+    def test_a_family_short_of_its_events_or_of_its_eggs_is_named_though_two_others_reach(
+        self,
+    ) -> None:
+        cells = bl.power_cells("device_family", ("A", "B", "C"), ())
+        events = bl.Composition({"A": [4] * 30, "B": [4] * 30, "C": [4] * 29}, {}, [])
+        assert not bl.underpowered_by_composition(events, "device_family", P)
+        assert bl.stratum_under_minimums(events, "device_family", cells, P) == "family:C"
+        raised = bl.raise_step(P, "device_family")  # 5 eggs, 40 events
+        eggs = bl.Composition({"A": [5] * 40, "B": [5] * 40, "C": [4] * 99}, {}, [])
+        assert not bl.underpowered_by_composition(eggs, "device_family", raised)
+        assert bl.stratum_under_minimums(eggs, "device_family", cells, raised) == "family:C"
+        # At the minimums exactly, every family reaches them.
+        assert bl.stratum_under_minimums(eggs, "device_family", cells, P) is None
+
+    def test_a_category_short_of_its_events_is_named_though_two_others_reach(self) -> None:
+        cells = bl.power_cells("event_category", (), ("x", "y", "z"))
+        short = bl.Composition({}, {"x": 30, "y": 30, "z": 29}, [])
+        assert not bl.underpowered_by_composition(short, "event_category", P)
+        assert bl.stratum_under_minimums(short, "event_category", cells, P) == "category:z"
+        held = bl.Composition({}, {"x": 30, "y": 30, "z": 30}, [])
+        assert bl.stratum_under_minimums(held, "event_category", cells, P) is None
+
+    def test_a_stratum_the_composition_does_not_hold_is_short_and_the_first_short_cell_is_named(
+        self,
+    ) -> None:
+        c = bl.Composition({"A": [4] * 30}, {"y": 30}, [])
+        families = ("family:A", "family:B", "family:C")
+        assert bl.stratum_under_minimums(c, "device_family", families, P) == "family:B"
+        categories = ("category:x", "category:y")
+        assert bl.stratum_under_minimums(c, "event_category", categories, P) == "category:x"
+
+    def test_section_6_9_2_s_cell_and_6_9_4_s_arms_are_confined_to_no_stratum(self) -> None:
+        empty = bl.Composition({}, {}, [])
+        for test in ("population_density", "timing_archive"):
+            cells = bl.power_cells(test, FAMILIES, CATEGORIES)
+            assert bl.stratum_under_minimums(empty, test, cells, P) is None
+
+    @pytest.mark.parametrize(
+        ("test", "cell"),
+        [
+            ("device_family", _PEAR),
+            ("device_family", "family:"),
+            ("event_category", f"family:{_PEAR}"),
+            ("network", "network"),
+        ],
+    )
+    def test_a_cell_not_named_for_its_stratum_or_a_test_not_primary_is_refused(
+        self, test: str, cell: str
+    ) -> None:
+        with pytest.raises(ValueError):
+            bl.stratum_under_minimums(_composition(), test, (cell,), P)
+
+    def test_section_6_9_3_with_a_category_under_the_minimums_is_demoted_before_power_is_read(
+        self,
+    ) -> None:
+        """The lock-in geometry's §6.9.3: its third category holds 13 events, against 30."""
+        assert not bl.underpowered_by_composition(_LOCK_IN_GEOMETRY, "event_category", P)
+        owed = _decide({}, composition=_LOCK_IN_GEOMETRY).owed
+        assert owed and not any(o.cells[0].startswith("category:") for o in owed)
+        records = _passing()
+        for reading in bl.READINGS:
+            records[reading][bl.minimums_key(P)][f"category:{_SHORT}"] = _cell(
+                "event_category", 2, P
+            )
+        v = _decide(records, composition=_LOCK_IN_GEOMETRY).verdict
+        assert v is not None and "§6.9.3" not in v["surviving_tests"]
+        assert v["outcomes"]["§6.9.3"].startswith("demoted")
+        assert v["power"]["event_category"] == [
+            {"minimums": P, "level": bl.LEVEL, "stratum_under_minimums": f"category:{_SHORT}"}
+        ]
+        assert v["minimums"] == P
+        assert v["joint_at_alpha"]["demoted"] == ["event_category"]
+
+    def test_section_6_9_1_short_at_step_0_is_demoted_where_a_family_falls_short_unread(
+        self,
+    ) -> None:
+        """The lock-in geometry's §6.9.1: short at step 0 on the sign-flipping half alone; at step 1
+        its third family holds 4 events with five of its eggs, against 40, while two families
+        reach. Step 1's power is not owed, and the test keeps the minimums it started from."""
+        records = _passing()
+        records["period_flip"][bl.minimums_key(P)][f"family:{_PEAR}"] = _cell("device_family", 1, P)
+        raised = bl.raise_step(P, "device_family")
+        assert not bl.underpowered_by_composition(_LOCK_IN_GEOMETRY, "device_family", raised)
+        d = _decide(records, composition=_LOCK_IN_GEOMETRY)
+        assert d.owed == () and d.verdict is not None
+        steps = d.verdict["power"]["device_family"]
+        assert [s["minimums"] for s in steps] == [P, raised]
+        assert steps[0]["reached"] is False
+        assert steps[1]["stratum_under_minimums"] == f"family:{_PEAR}"
+        assert "§6.9.1" not in d.verdict["surviving_tests"]
+        assert d.verdict["outcomes"]["§6.9.1"].startswith("demoted")
+        assert d.verdict["minimums"] == P
+
+    def test_under_the_fallback_a_step_whose_stratum_falls_short_demotes_the_test(self) -> None:
+        """§6.9.1 survives at α; the fallback, adopted, reads it below the target at 0.0125, and at
+        the next step its third family falls short: demoted under the fallback, step 1 unread."""
+        records = _passing()
+        for reading in bl.READINGS:
+            cells = records[reading][bl.minimums_key(P)]
+            cells[f"family:{_PEAR}"] = _cell("device_family", 360, P, k_fallback=200)
+            cells["null"] = _null(300, P, n=2_000)
+        d = _decide(records, composition=_LOCK_IN_GEOMETRY)
+        assert d.owed == () and d.verdict is not None
+        v = d.verdict
+        assert v["fallback_adopted"] is True
+        under = [s for s in v["power"]["device_family"] if s["level"] == bl.FALLBACK_LEVEL]
+        assert [s.get("stratum_under_minimums") for s in under] == [None, f"family:{_PEAR}"]
+        assert under[0]["reached"] is False
+        assert "§6.9.1" not in v["surviving_tests"] and v["minimums"] == P
+        # The geometry's third category demotes §6.9.3 at α; §6.9.1 survives there, and falls under
+        # the fallback.
+        assert v["joint_at_alpha"]["demoted"] == ["event_category"]
+        assert v["joint_under_fallback"]["demoted"] == ["device_family", "event_category"]
+
+    def test_the_verdict_is_the_unamended_ladder_s_but_for_its_reasons_and_steps(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The amendment's claim: §6.9.3's third category reads at the false-positive rate at every
+        step, so the ladder without the stop climbs to the step at which the composition demotes
+        it (130 events a category, step 10), and both lock the same minimums, the same surviving
+        tests and the same rates."""
+        records = _passing()
+        minimums = dict(P)
+        while not bl.underpowered_by_composition(_LOCK_IN_GEOMETRY, "event_category", minimums):
+            for reading in bl.READINGS:
+                cells = records[reading].setdefault(bl.minimums_key(minimums), {})
+                for cell in bl.power_cells("event_category", FAMILIES, CATEGORIES):
+                    k = 2 if cell == f"category:{_SHORT}" else 360
+                    cells[cell] = _cell("event_category", k, minimums)
+            minimums = bl.raise_step(minimums, "event_category")
+        assert minimums["events_per_category"] == 130
+        amended = _decide(records, composition=_LOCK_IN_GEOMETRY).verdict
+        monkeypatch.setattr(bl, "stratum_under_minimums", lambda *args: None)
+        unamended = _decide(records, composition=_LOCK_IN_GEOMETRY).verdict
+        assert amended is not None and unamended is not None
+        assert len(amended["power"]["event_category"]) == 1
+        # Ten steps read, steps 0 to 9, and the eleventh demoted by the composition.
+        assert len(unamended["power"]["event_category"]) == 11
+        assert unamended["power"]["event_category"][-1]["underpowered"] is True
+        for key in (
+            "surviving_tests",
+            "minimums",
+            "fallback_adopted",
+            "joint_false_positive_rate",
+            "joint_false_positive_target_met",
+            "joint_at_alpha",
+            "joint_under_fallback",
+        ):
+            assert amended[key] == unamended[key], key
+        for name, outcome in amended["outcomes"].items():
+            assert outcome.startswith("demoted") == unamended["outcomes"][name].startswith(
+                "demoted"
+            ), name
+        assert {k: v for k, v in amended["power"].items() if k != "event_category"} == {
+            k: v for k, v in unamended["power"].items() if k != "event_category"
+        }
 
 
 def _with_twins(

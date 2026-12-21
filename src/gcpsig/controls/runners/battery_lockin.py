@@ -25,6 +25,12 @@ driver that turns owed runs into their plans is ``scripts/study1_battery_lockin.
   the geometry's composition, it would read underpowered whatever the data
   (:func:`underpowered_by_composition`), and §6.9.4, which has no minimums, is demoted as a whole,
   for every reading, when either arm falls short on any reading. A minimum is only raised.
+- *A power cell's stratum* (amendment 2026-12-21). §6.9.1 and §6.9.3 are also demoted at the first
+  step at which, on the geometry's composition, the stratum one of their power cells injects into
+  does not reach the minimums (:func:`stratum_under_minimums`): neither reads a pair with a stratum
+  under them, so that cell reads at the test's false-positive rate there and at every later step,
+  and the test could lock no minimums. The check comes after the composition's and before power is
+  read, at either level.
 - *§6.9.9* survives on its self-contained validation's verdict, and needs no fallback level.
 - *§6.9.3's coding* (§10): a final κ below :data:`KAPPA_FLOOR` demotes §6.9.3, compared exactly:
   κ is a fraction of counts and the floor 3/5 (:data:`KAPPA_FLOOR_EXACT`; review round 10, I4).
@@ -77,7 +83,8 @@ References
 ----------
 - ``docs/pre_registration.md`` §9.4, §10, §7.7.
 - ``docs/amendments.md`` 2026-11-22 (second entry), 2026-11-26 (third entry), 2026-11-29 (ninth
-  entry), 2026-11-30 (second entry), 2026-12-04.
+  entry), 2026-11-30 (second entry), 2026-12-04, 2026-12-21 (a power cell's stratum; its measured
+  basis, ``docs/alternatives_diagnostics.md`` 2026-12-21).
 - Review round 10 (2026-12-09): §6.9.4's own rate on the six (K2), each mechanism's sizing (K4),
   the replicates' commit (I2), κ compared exactly (I4).
 - The delta round (2026-12-11, PA-K1): §6.9.4's own rate on the plain null too, the seven of the
@@ -361,6 +368,54 @@ def underpowered_by_composition(
     raise ValueError(f"{test!r} is not a primary test of §6.9.1 to §6.9.4")
 
 
+#: The prefix of each power cell whose injection is confined to one stratum, by test: §6.9.1's
+#: ``family:<F>`` injects into family F's eggs, §6.9.3's ``category:<c>`` into category c's events
+#: (:func:`power_cells`; the harnesses' cell names).
+STRATUM_CELLS: Final[dict[str, str]] = {"device_family": "family:", "event_category": "category:"}
+
+
+def stratum_under_minimums(
+    composition: Composition, test: str, cells: Sequence[str], minimums: Mapping[str, int]
+) -> str | None:
+    """Return the first of ``cells`` whose own stratum does not reach ``minimums``, or ``None``.
+
+    Amendment 2026-12-21 (§9.4, "A power cell's stratum"): §6.9.1 and §6.9.3 are demoted at the
+    first step at which the stratum one of their power cells injects into does not reach the
+    minimums on the geometry's composition. A family reaches them with at least
+    ``events_per_family`` events holding at least ``eggs_per_family_per_event`` of its eggs, as
+    :func:`underpowered_by_composition` counts it; a category with at least ``events_per_category``
+    events. Neither test reads a pair with a stratum under its minimums (§6.9.1, §6.9.3; a pair with
+    such a stratum is ``underpowered``, never ``consistent``), and the composition counts the
+    roster, so a draw can only count fewer. That cell is read at the test's false-positive rate,
+    below 80%, at the step and, a minimum only being raised, at every later one. §6.9.2's cell and
+    §6.9.4's arms are not confined to a stratum: ``None`` for them.
+
+    Raises
+    ------
+    ValueError
+        If ``test`` is not a primary test of §6.9.1 to §6.9.4, or a cell of §6.9.1 or §6.9.3 is not
+        named for its stratum.
+    """
+    if test in ("population_density", "timing_archive"):
+        return None
+    if test not in STRATUM_CELLS:
+        raise ValueError(f"{test!r} is not a primary test of §6.9.1 to §6.9.4")
+    prefix = STRATUM_CELLS[test]
+    for cell in cells:
+        if not cell.startswith(prefix) or cell == prefix:
+            raise ValueError(f"{test}'s power cell {cell!r} does not name a stratum as {prefix!r}")
+        stratum = cell[len(prefix) :]
+        if test == "device_family":
+            eggs = composition.family_eggs.get(stratum, ())
+            events = sum(n >= minimums["eggs_per_family_per_event"] for n in eggs)
+            reaches = events >= minimums["events_per_family"]
+        else:
+            reaches = composition.category_events.get(stratum, 0) >= minimums["events_per_category"]
+        if not reaches:
+            return cell
+    return None
+
+
 def checked_rows(
     rows: Sequence[Mapping[str, Any]], minimums: Mapping[str, int], where: str
 ) -> Sequence[Mapping[str, Any]]:
@@ -559,13 +614,25 @@ def _climb(
     """Climb ``test`` from ``start`` at ``level``; its outcome and minimums, or ``None`` if owed.
 
     A test that reaches the target holds the step's minimums; a demoted one keeps ``start``, since
-    it no longer runs as a primary test and its raise locks nothing.
+    it no longer runs as a primary test and its raise locks nothing. A step at which a power cell's
+    stratum does not reach the minimums demotes it before power is read (amendment 2026-12-21,
+    :func:`stratum_under_minimums`), and records the cell.
     """
     minimums = dict(start)
     while True:
         if underpowered_by_composition(composition, test, minimums):
             steps.append({"minimums": dict(minimums), "level": level, "underpowered": True})
             return "demoted: it would read underpowered on the geometry's composition", dict(start)
+        short = stratum_under_minimums(composition, test, cells, minimums)
+        if short is not None:
+            steps.append(
+                {"minimums": dict(minimums), "level": level, "stratum_under_minimums": short}
+            )
+            return (
+                f"demoted: the stratum of its power cell {short} does not reach the minimums on the "
+                "geometry's composition, so it could lock none (amendment 2026-12-21)",
+                dict(start),
+            )
         power = _test_power(ledger, records, test, cells, minimums, level)
         if power is None:
             return None

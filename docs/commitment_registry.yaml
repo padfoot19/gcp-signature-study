@@ -13329,7 +13329,8 @@ commitments:
       every reading reaches 80%; a failing test's minimums all raised a step at once (event
       counts +10, contributing eggs +5, eggs per family per event +1) on the same replicates
       until every reading reaches 80%, or demoted where it would read underpowered on the geometry's
-      composition. Every window and tile drawn is admitted as the archive run admits it, §4.2's null
+      composition, or, for §6.9.1 and §6.9.3, where the stratum one of its power cells injects into
+      does not reach the minimums on it (amendment 2026-12-21). Every window and tile drawn is admitted as the archive run admits it, §4.2's null
       bar included (amendment 2026-12-09, fourth entry). The search ranges: §6.9.4's per-cell arm
       (0, 0.08] on the central reading and (0, 0.29/0.99], about 0.2929, on the period reading
       (§4.2's bar read on a tile's whole null share at the battery's 1% cell background), its
@@ -13349,6 +13350,7 @@ commitments:
       - gcpsig.controls.runners.battery_lockin.power_cells
       - gcpsig.controls.runners.battery_lockin.raise_step
       - gcpsig.controls.runners.battery_lockin.underpowered_by_composition
+      - gcpsig.controls.runners.battery_lockin.stratum_under_minimums
       - gcpsig.controls.runners.battery_lockin.BatteryLockinResult
       - gcpsig.controls.runners.battery_lockin.CONTROL_ID
       - gcpsig.controls.runners.battery_lockin.decide_lock
@@ -13385,6 +13387,21 @@ commitments:
       - src/gcpsig/controls/runners/registered_writer.py
       - src/gcpsig/controls/runners/aggregator.py
     note: >
+      2026-12-21 (amendment 2026-12-21, R″): A POWER CELL'S STRATUM. §9.4's lock-in run read power
+      at the provisional minimums and ladder steps 1 to 3 (docs/alternatives_diagnostics.md
+      2026-12-21): on the sign-flipping half every family and category cell reads 0.000-0.005, and
+      on the lock-in geometry a power cell's stratum is under the minimums from step 1 for §6.9.1
+      (PEAR_portable, 4 events with five of its eggs, against 40) and from step 0 for §6.9.3
+      (broadcast_synchronous, 13 events, against 30), while the composition demotes them only at
+      steps 20 and 10. The owner chose to end such climbs (option B of three). _climb now checks
+      stratum_under_minimums after the composition and before power is read, at either level, and
+      demotes the test holding the minimums it started from, recording the cell in the step
+      ("stratum_under_minimums"). The verdict is the unamended ladder's but for each demotion's
+      reason and the steps recorded. Tests: test_battery_lockin.py TestAPowerCellsStratum (hand
+      compositions; the lock-in geometry's two cases through decide, with step 1's power not owed;
+      the fallback level; and the ladder run without the stop, whose verdict's minimums, survivors
+      and rates the amended verdict equals). Removing the call in _climb fails all four procedure
+      tests (measured 2026-12-21). The fixture's composition names the strata the cells name.
       2026-12-11 (amendment 2026-12-11, second entry; s1-period-cell-top cc125020): the period per-
       cell arm's top is read from the design's background, (bar − b_cell)/(1 − b_cell), 0.29/0.99 at
       the lock (s1-battery-period-cell-top-recut).

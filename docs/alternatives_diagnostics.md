@@ -1916,3 +1916,43 @@ for n in (37, 50, 65):
 - **The sign tier is not part of the validation.** It is gated for want of mask-phase metadata (§6.9.9).
 
 **Decides.** Under §6.9.9's Calibration paragraph and §10, the power shortfall demotes §6.9.9 to exploratory, a base Outcome 8 routes to §7.5, and lock-in goes ahead. No confirmatory outcome changes: Outcome 8 left the confirmatory set by amendment 2026-12-18 (second entry). §9.4's battery lock reads this verdict: its `plan` step (Vanda `1782662`, `lock.json` sha256 `3261812b2c673b8bf2487ce4551727822e717aa09857b82d4109ac920062813a`) records §6.9.9's `passed` as false. The demotion is recorded in amendment 2026-12-19.
+
+## 2026-12-21 — §9.4 at lock-in: §6.9.1 and §6.9.3 can lock no minimums on the ladder. A power cell's stratum is under them from step 1 and step 0, the sign-flipping half reads every family and category cell near zero, and the composition demotes them only at steps 20 and 10
+
+**Status of analysis at time of measurement:** after R′ (`b38e5a44`, amendment 2026-12-18, first entry) and the header commit recording it (`2acecc6a`), before K. No main-set file has been requested. Synthetic replicates only: no archive file is read.
+
+**What ran.** §9.4's lock-in run, `~/s1_battery_lockin` on Vanda, at `2acecc6a` (code R′'s), lock plan `lock.json` sha256 `3261812b2c673b8bf2487ce4551727822e717aa09857b82d4109ac920062813a`, real, c 0.5. Power at 400 replicates a cell, on each of Test A's three readings (central, period sign-keeping, period sign-flipping), at the provisional minimums (round 11, Vanda `1793143`–`1793148`) and at ladder steps 1 to 3 of §6.9.1 and §6.9.3 (rounds 12–14, `1794060`–`1794065`, `1794838`–`1794843`, `1795544`–`1795549`). Step 4 (round 15, `1796126`–`1796131`) was stopped at the owner's word on 2026-12-21, with amendment 2026-12-21 approved; its 850 records written by then are complete files and are kept. Rounds 12 to 14 cost about 1,300 core-hours each (round 11 about 770); a period task takes about 45 min on one core, a central task about 10 min.
+
+**The read-out.** Free-queue job `1796180`, 2026-12-21: the driver's own `gather` over every record, then the runner's `_test_power` at each step from the provisional minimums, raised by `raise_step`. It writes nothing. Detection rates (the share of 400 replicates reading consistent), central / sign-keeping / sign-flipping:
+
+| Test | Cell | Step 0 | Steps 1, 2, 3 (identical) |
+|---|---|---|---|
+| §6.9.1 | PEAR_portable | 1.000 / 1.000 / 0.003 | 0.003 / 0.003 / 0.000 |
+| §6.9.1 | Mindsong | 1.000 / 1.000 / 0.005 | 1.000 / 1.000 / 0.003 |
+| §6.9.1 | Orion | 0.978 / 0.995 / 0.005 | 0.973 / 0.993 / 0.005 |
+| §6.9.3 | broadcast_synchronous | 0.005 / 0.005 / 0.000 | the same |
+| §6.9.3 | diffuse_onset | 0.642 / 0.627 / 0.005 | the same |
+| §6.9.3 | scheduled_low_broadcast | 0.998 / 1.000 / 0.000 | the same |
+| §6.9.2 | population | 0.912 / 0.870 / 1.000 | (reached at step 0) |
+| §6.9.4 | missing_cell | 1.000 / 1.000 / 1.000 | (reached at step 0) |
+| §6.9.4 | missing_outage | 1.000 / 1.000 / 1.000 | (reached at step 0) |
+
+**The composition** (the gate geometry, `main_thinned`, 467 events; read on Vanda on 2026-12-21 with the runner's `gate_composition` from the same `lock.json`; no draw read):
+- **Categories:** diffuse_onset 199 events, scheduled_low_broadcast 122, broadcast_synchronous 13. Two categories reach every events-per-category minimum up to 120; at 130 (step 10) one does.
+- **Families**, events with at least *e* of the family's eggs:
+  - PEAR_portable: 185 at *e* = 4, 4 at 5, 0 from 6;
+  - Mindsong: 467 through *e* = 15, 344 at 20, 228 at 23, 181 at 24;
+  - Orion: 467 through *e* = 8, 454 at 12, 441 at 15, 386 at 23, 374 at 24;
+  - other: 85 at 4, 38 at 5, 31 at 6, 4 at 7, 0 from 8.
+
+  Two families reach the step's minimums through step 19 (23 eggs, 220 events: Mindsong 228, Orion 386); at step 20 (24 eggs, 230 events) one does.
+
+**The period sizing** (`runs/period/sized.json`): on the sign-flipping half every cell was sized unreachable at the top of its range (families 4.0, population 1.0, categories 0.5). §6.9.4's two arms were unreachable on both halves (0.293 and 0.95).
+
+**Reading.**
+- A cell whose stratum is under the minimums reads at the test's false-positive rate: PEAR_portable from step 1 (0.000–0.003), broadcast_synchronous at every step (0.000–0.005).
+- The sign-flipping half reads every family and category cell at 0.000–0.005 at every step, though §6.9.2 reads 1.000 there. This is why §6.9.1 failed at step 0, where every cell's stratum reached the minimums. Its mechanism is not traced here.
+- Steps 1 to 3 read identical counts: a step changes neither test's power.
+- Under §9.4 as registered, neither test can lock minimums before the composition demotes it, at step 20 (§6.9.1) and step 10 (§6.9.3): about 20 more test-steps, some 13,000 core-hours. Amendment 2026-12-21 demotes each where a power cell's stratum first falls under the minimums, with the same result.
+
+**Caveats.** The read-out uses the runner's internal `_test_power`, not `decide`; it reads the same records, in the same order. Step 4's records were not complete when it ran.

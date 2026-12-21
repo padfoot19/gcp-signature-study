@@ -15922,3 +15922,70 @@ The other measurements below that read the period rule are re-run where the lock
 - `docs/alternatives_diagnostics.md` 2026-12-04 — **unaffected**: a demotion changes no construction. Its provisional point, 8.739 × ρ_w, was where the lock-in search started, and that search re-found the crossing at 8.836.
 
 **Status:** post-registration, before K. §6.9.9's Calibration paragraph and §10 applied as registered; recorded at the protocol owner's request on 2026-12-19.
+
+## 2026-12-21 — §9.4: a test whose power cell's stratum falls under the raised minimums is demoted at that step; the Lock-in clause: the route of a new registration commit carries this fix
+
+**Status of analysis at time of amendment:** after registration (R = `0ff8ad6b`, OSF DOI 10.17605/OSF.IO/Z8UCJ, 2026-12-16; the registration commit in force is R′ = `b38e5a44`, amendment 2026-12-18, first entry), before K. No main-set file has been requested.
+- **§9.4's lock-in run:** at `2acecc6a` (its code R′'s). Its sizing is complete. Power at 400 replicates a cell is recorded at the provisional minimums and at ladder steps 1 to 3 of §6.9.1 and §6.9.3. Step 4 was running (Vanda `1796126`–`1796131`) and was stopped at the owner's word on 2026-12-21, when this entry was approved. No joint false-positive run has started.
+- **The other lock-in controls:** written, except §6.8.5's composition (its records are complete) and the generator routing compose, which waits for K's zone values.
+- **Found by:** reading §9.4's own power records at each step, 2026-12-21 (`docs/alternatives_diagnostics.md` 2026-12-21).
+- **Decided:** by the owner on 2026-12-21: option B of three (below, "Chosen over").
+- **What it moves.** When §9.4's ladder stops for §6.9.1 and §6.9.3. No count, cut, level, replicate count or registered value changes, and no test's outcome or locked minimums.
+
+**What the unamended protocol would have produced:** the same verdict, about 13,000 core-hours and a day and a half later.
+- **§6.9.3** climbs to step 9 and is demoted at step 10, where on the composition only one category reaches 130 events (diffuse_onset, 199; scheduled_low_broadcast has 122, broadcast_synchronous 13).
+- **§6.9.1** climbs to step 19 and is demoted at step 20, where only one family has 230 events with at least 24 of its eggs.
+- **Neither can lock minimums on the way.** From step 1 for §6.9.1 (PEAR_portable has 4 events with five of its eggs, against 40) and from step 0 for §6.9.3 (broadcast_synchronous has 13 events, against 30), a power cell's stratum is under the minimums, and that cell reads 0.000–0.005 on every reading at every step measured.
+- **So both end demoted, holding the provisional minimums**, as a demoted test does. §6.9.2 and §6.9.4 reached 80% on every reading at step 0. The surviving tests, the locked minimums, and so the joint false-positive runs that follow, are the same.
+- **What differs:** each demotion's stated reason, and the steps the verdict records: about 20 test-steps of 400-replicate power runs, roughly 650 core-hours each, are not run.
+
+**Sections affected:**
+- `pre_registration.md` §9.4, the paragraph "Provisional-constant verification": one passage added, after "or fewer eggs reaching its events per egg than its contributing-egg minimum for §6.9.2."
+- `pre_registration.md` the Lock-in clause: one paragraph added, after "A new registration commit R′ before K, when R's code cannot complete a lock-in control". The paragraphs before it are unchanged.
+- `pre_registration.md` the header: R″'s hash recorded after R′'s, in the same form, with this entry named beside it, in a commit of its own after R″, as R′'s was.
+- `proposal_v2.tex` §5.3, its battery item: unchanged. It reads "a failing coordinate's minimums raised together in fixed steps until every reading reaches 80% or it is demoted" and names no condition of demotion. The PDF is not rebuilt.
+- `proposal_study2.tex` is not affected; this is Study 1.
+
+**The change.**
+1. **The rule** (`gcpsig.controls.runners.battery_lockin`, the ladder's climb).
+   - **At each step,** after the composition check and before power is read, each of the test's power cells is checked: for §6.9.1, whether the cell's family has at least the step's events per family with at least its eggs per family per event; for §6.9.3, whether the cell's category has at least the step's events per category. The counts are the geometry's composition, which the composition check already reads; no draw is read.
+   - **If one does not reach them,** the test is demoted at that step, holding the minimums it started from, and the verdict names the cell and the step.
+   - **The same at the fallback's level:** a test climbing on under the fallback is checked the same way.
+   - **Not touched:** §6.9.2, whose power cell is not confined to a stratum, and §6.9.4, which has no minimums; the composition check; the power reading; everything after the climbs.
+2. **What it reads on this battery:** §6.9.3 is demoted at step 0 (broadcast_synchronous, 13 events, under 30), and §6.9.1 at step 1 (PEAR_portable, 4 events with five of its eggs, under 40).
+3. **The records of the steps run before this entry** (§6.9.1's steps 1 to 4, §6.9.3's steps 1 to 4) are kept and deposited with the rest. The amended rule reads none of them, and they decide nothing. The diagnostics entry reports them.
+
+**Files the fix changes:**
+- `src/gcpsig/controls/runners/battery_lockin.py`
+- `tests/controls/runners/test_battery_lockin.py`
+- `tests/controls/runners/test_lock_k_driver.py`: not this fix's. It is the tests-only change of 2026-12-18 (commit cefb46dd), made after R′ under the owner's waiver for the tests directory; R″'s tree outside the documents directory differs from R′'s by it too, so it is listed.
+
+**What carries over, and what is re-run.** To be confirmed by the gate's carry-over reading on the real verdicts before anything relies on it.
+- **Carry over:** every lock-in verdict written so far. The changed module is imported only by §9.4's driver, by K's writer and gate (`aggregator.py`, `registered_writer.py`, `study1_lock_k.py`), and by `scripts/study1_e_calibration.py`, the retired §9.5 probe, which writes no lock-in verdict. No written verdict's import tie reads it.
+- **§9.4's records carry over:** its harnesses (`scripts/study1_battery_calibration.py`, `scripts/study1_period_battery_calibration.py`) do not import the changed module, so the replicates already drawn are read at R″ as drawn.
+- **Composed at R″:** §9.4's verdict, which is not yet written.
+- **Re-run:** nothing.
+
+**Why.**
+- **It changes no result.** Under the unamended rule a test with a power cell whose stratum is under the minimums can lock none: "the first step at which every reading reaches 80%" needs that cell at 80%. §6.9.1 and §6.9.3 read no pair with a stratum under the minimums, so an injection confined to that stratum is read only at the test's false-positive rate. A minimum is only raised, so the stratum never returns. Such a test can only end where the composition demotes it, holding the minimums it started from, and the amended rule demotes it at the step where this first holds, holding the same.
+- **It reads no draw.** Like the composition check, it reads the geometry's composition alone, so it can be applied without measuring anything and could not have been steered by a power reading.
+- **The cost.** About 13,000 core-hours of runs whose outcome is fixed, against an allocation that must still carry everything after K.
+
+**Chosen over:**
+- **A: running the registered ladder to its end.** The same verdict, about 13,000 core-hours and a day and a half later.
+- **C: measuring power only on the readings that can see a mechanism.** On the sign-flipping half every family and category cell reads 0.000–0.005 at every step. Without that half, §6.9.1 would have locked the provisional minimums at step 0 (central 0.978–1.000, sign-keeping half 0.995–1.000). It changes an outcome after the outcome was measured, and the owner declined it.
+- **Demoting a cell its sizing calls unreachable on a reading.** Not a bound. Every sign-flipping cell was sized unreachable at the top of its range, and so were §6.9.4's two arms on both halves, yet §6.9.4 read 1.000 on every reading and §6.9.2 read 1.000 on the sign-flipping half.
+- **Ending a climb when a step reads the same power as the step before.** An observation, not a bound: a later step can change which events a family contributes.
+
+**What it does not settle:**
+- **Why the sign-flipping half reads every family and category cell near zero.** It is not traced here, and the amendment does not depend on it. It is why §6.9.1 failed at step 0, where every cell's stratum reached the minimums. The diagnostics entry reports it.
+- **§6.9.3's κ.** Its final κ (0.516) would demote it at K whatever its power (§10); this entry demotes it earlier, for power.
+- **The new rule binds only §6.9.1 and §6.9.3**, the two tests whose power cells are confined to a stratum.
+
+**Measurements affected:**
+- `docs/alternatives_diagnostics.md` 2026-12-21 — **basis**.
+- No other dated entry records §9.4's ladder.
+
+**In the same commit (R″):** `pre_registration.md` (§9.4 and the Lock-in clause), the fix and its tests, `docs/commitment_registry.yaml` (§9.4's ladder entry), and the diagnostics entry above. The header records R″ in a commit of its own after it. Reading copies are refreshed and md5-checked.
+
+**Status:** post-registration. Filed on OSF as an update to the registration, with R″'s diff from R′ and the reason, before anything runs at R″. Decided by the protocol owner on 2026-12-21.
