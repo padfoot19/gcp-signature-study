@@ -1956,3 +1956,5 @@ for n in (37, 50, 65):
 - Under §9.4 as registered, neither test can lock minimums before the composition demotes it, at step 20 (§6.9.1) and step 10 (§6.9.3): about 20 more test-steps, some 13,000 core-hours. Amendment 2026-12-21 demotes each where a power cell's stratum first falls under the minimums, with the same result.
 
 **Caveats.** The read-out uses the runner's internal `_test_power`, not `decide`; it reads the same records, in the same order. Step 4's records were not complete when it ran.
+
+*Note (2026-12-21, after R″).* The run this entry reads is not the run §9.4's verdict is composed from. The verdict reads records of one commit, drawn at R″'s code, so the battery is drawn again from its plan at `367d4a22` (`docs/amendments.md` 2026-12-21, second entry). This entry's read-out stands as a measurement of the first run's records.

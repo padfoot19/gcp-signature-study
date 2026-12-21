@@ -15989,3 +15989,47 @@ The other measurements below that read the period rule are re-run where the lock
 **In the same commit (R″):** `pre_registration.md` (§9.4 and the Lock-in clause), the fix and its tests, `docs/commitment_registry.yaml` (§9.4's ladder entry), and the diagnostics entry above. The header records R″ in a commit of its own after it. Reading copies are refreshed and md5-checked.
 
 **Status:** post-registration. Filed on OSF as an update to the registration, with R″'s diff from R′ and the reason, before anything runs at R″. Decided by the protocol owner on 2026-12-21.
+
+## 2026-12-21 (second entry) — §9.4: a correction to the first entry; the battery is drawn again at R″'s code, because its verdict reads records of one commit
+
+**Status of analysis at time of amendment:** after the registration commit R″ (`b124f83e`, amendment 2026-12-21, first entry) and the header commit recording it (`367d4a22`), before K. No main-set file has been requested.
+- **§9.4's first lock-in run** (`~/s1_battery_lockin` on Vanda): its sizing, its power at the provisional minimums and its ladder steps 1 to 4, drawn at `2acecc6a`; its joint false-positive nulls' first 250 replicates, drawn at `367d4a22` (round 16, Vanda `1797225`–`1797230`). No verdict was composed.
+- **Found by:** the battery driver's first owed step after round 16 (Vanda `1797609`, 2026-12-21), which refused: "the records name commits ['2acecc6a…', '367d4a22…'], not one".
+- **Decided:** by the owner on 2026-12-21: option A of two (below, "Chosen over").
+- **What it moves.** No protocol text. It corrects three statements of the first entry, and §9.4's battery is drawn again.
+
+**What the unamended protocol would have produced:** the same verdict: this entry changes no protocol text. Under the first entry's statements as written, §9.4's verdict could not have been composed at all, because the driver and the lock-in gate both refuse a verdict whose records name two commits.
+
+**Sections affected:**
+- `pre_registration.md`: no text changes. §9.4's passage and the Lock-in clause's paragraph for R″ make no statement about records.
+- `docs/amendments.md` 2026-12-21 (first entry): left as committed in R″ and filed on OSF. This entry corrects it.
+- **No cascade into `proposal_v2.tex`:** no protocol text changes.
+- `proposal_study2.tex` is not affected; this is Study 1.
+
+**What the first entry said, and what is true.**
+1. *"§9.4's records carry over: its harnesses … do not import the changed module, so the replicates already drawn are read at R″ as drawn."* **Wrong.** The harnesses do not import the changed module, but the verdict does not admit records by an import tie. It holds every replicate and every sizing to one commit, the commit that drew them (`battery_lockin.records_commit`), and it is composed at that commit (`scripts/study1_battery_lockin.py`, its compose step). The lock-in gate re-derives the verdict and refuses one whose records name a commit other than the one it was composed at (`battery_lockin.verdict_failures`; review round 10, I2). The amended rule exists only from R″, so the verdict must be composed at R″ or at a later commit whose code is R″'s, and every record it reads must have been drawn there. The records drawn at `2acecc6a` cannot be among them.
+2. *"Re-run: nothing."* **Wrong for §9.4**, whose battery is drawn again (below). Every other written lock-in verdict carries over as the first entry states. That statement rests on each verdict's import tie, not on the battery's records, and it is still to be confirmed by the gate's carry-over reading.
+3. *"The records of the steps run before this entry … are kept and deposited with the rest."* **Half wrong.** They are kept, in the first run's directory, and remain the basis of `docs/alternatives_diagnostics.md` 2026-12-21. They are not deposited with the verdict, which reads none of them.
+
+**What is drawn again.**
+- **§9.4's battery, from its plan,** in a new run directory, at the header commit `367d4a22`, whose `src/` and harness scripts are R″'s. The job file is pinned to R″, in the cluster working copy only. Its inputs are the files the first run's plan read, checked by the same SHA-256s.
+- **The same draws.** Each replicate's seed is fixed by the lock plan, and no code that draws a replicate has changed since `2acecc6a`. The redrawn records are compared with the first run's, field by field, apart from their commit and timing fields. Any difference beyond floating-point rounding stops the run. The comparison is reported with the verdict.
+- **Not drawn again:** the ladder steps the amended rule does not reach (§6.9.1's and §6.9.3's steps 1 to 4).
+- **The cost:** at most about 2,800 core-hours to reach where the first run stood (the period sizing about 800, its unthinned twin's about 480, the central sizing about 190, power at the provisional minimums about 770, the nulls' first stage about 590). What was owed after that is owed in either run.
+
+**Why.**
+- **The one-commit rule is a provenance guard.** It ties every number the verdict states to the code its import manifest names. Relaxing it after registration, to admit records drawn at an earlier commit, would loosen that check at exactly the point where the first entry went wrong.
+- **Nothing it reads is new.** The draws are the same. The cost is cluster time.
+
+**Chosen over:**
+- **B: a further registration commit, R‴, admitting records drawn at an earlier commit whose drawing code is R″'s.** It saves the cluster time, but costs another amendment, OSF update and header commit, and loosens a provenance check after registration.
+- **Editing the records' commit fields.** Not considered: it would falsify their provenance.
+
+**How the error was made.** The first entry checked which modules import the changed one and stopped there. It did not read how §9.4's verdict holds its records, which the driver's compose step and the lock-in gate both state. The entry had marked its carry-over list "To be confirmed … before anything relies on it". The driver's refusal is that confirmation failing, before any record was read under the amended rule.
+
+**Measurements affected:**
+- `docs/alternatives_diagnostics.md` 2026-12-21 — **unaffected**. Its read-out is of the first run's records, and it says so. A dated note there points to this entry.
+
+**In the same commit:** the dated note in `docs/alternatives_diagnostics.md` 2026-12-21. The reading copy of `amendments.md` is refreshed and md5-checked.
+
+**Status:** post-registration. Documents only: no file outside the documents directory changes, so no registration commit is made. Nothing is filed on OSF now. The OSF update for R″ quotes §9.4's and the Lock-in clause's amended texts, which this entry does not change, and this entry is in the repository that K's filing names. Decided by the protocol owner on 2026-12-21.
