@@ -4942,3 +4942,77 @@ Vanda's clone is `~/gcpsig-p4r` at `4eab5aa5`, in its own environment built from
 | scan blocks 0–17, and 18–23 | Vanda | `1761015[]`, `1761016[]`, after their fits | 12 cores, 18 GB |
 
 **Expected cost.** Scaled from the 2026-10-16 run to 5,844 days, 13,200–15,200 core-hours in all. Only Atlas's share, a little over half the kNN tasks, is charged (`gcp_gdelt_probe`). No record has been written yet, and there is no result to read.
+
+## 2026-12-21 — §6.8.5 at lock-in: the Phase-4 enrichment control passes on the 465-event calendar; every Type-I arm is under its 133 cut, the kNN cross-check under 22, the fidelity Q 15.35 against 38.94, and both aligned placements reach power 1.0
+
+**Status of analysis at time of measurement:** the records were computed from 2026-12-15, before R, at `4eab5aa5` (`ca8947db` in this repository); the verdict was composed on 2026-12-21 at `2acecc6a`, after R′ (`b38e5a44`) and the header commit recording it, before R″ and before K. No main-set file has been requested. Synthetic data only: null score fields, kNN archives and synthetic scan replicates at the main set's geometry. No archive file is read.
+
+**Why.** The control's re-run, owed since 2015 was folded into the main set (amendment 2026-11-15), is read by the lock-in gate at K (§6.8 item 5, §10). The 2026-12-15 entry recorded its start. This entry records its result.
+
+**What ran.**
+- **Code for the records.** Commit `4eab5aa5` (pre-split hash; `docs/commit_map.tsv` maps it to `ca8947db`, kept), clone `~/gcpsig-p4r` on each cluster. Every Atlas and Vanda log names HEAD `4eab5aa5`. The 33 frozen files have the same blobs there as at R and R′. The job files are the copies in `~/s1_phase4_control_r/jobs/`, with `PRECOMMIT_SHA` set to `4eab5aa5…` (2026-12-15).
+- **Records.**
+
+  | step | where | job | size | wall | core-hours |
+  |---|---|---|---|---|---|
+  | stage 1, kNN tasks 5–32 | Atlas | `1059486[5–32]`, 28 tasks | 12 cores, 18 GB | 9 h 43 min to 24 h 17 min; 13.5–14.3 GiB used | 5,345, `gcp_gdelt_probe` |
+  | stage 1, kNN tasks 33–42 | Vanda | `1790744[33–42]`, 10 tasks | 50 workers | about 2 h each, 2026-12-20 09:48–13:52 | 1,006, `CFP05-SF-180` |
+  | stage 1, kNN tasks 43–74 | Vanda | `1761014[43–74]`, 32 tasks | 1 worker | up to 107 h, 2026-12-15 20:16 to 2026-12-20 07:31 | 2,747, free |
+  | stage 1, tasks 1–4 | Vanda | `1761013[1–4]` | 1 worker | 17.5 h in all | 17, free |
+  | stage 1, task 0 (designed response) | Vanda | `1761049` | 12 workers | 42 min | 8, free |
+  | fit the response | Vanda | `1761050` | 2 cores | 5 s | under 1, free |
+  | stage 2, tasks 0–5 and 7 | Vanda | `1761051[0–5]`, `1761052` | 12 workers | 3.5 h in all | 42, free |
+  | stage 2, task 6 (`all_1`) | Vanda | `1761053` | 4 workers | 6.0 h | 24, free |
+  | fidelity replicates 0–2, emit and fit | Vanda | `1761011[0–2]` | 1 core | 21.9 h in all | 22, free |
+  | recall replicate, emit and fit | Vanda | `1761012` | 1 core | 7.1 h | 7, free |
+  | scan blocks 0–17 | Vanda | `1761015[0–17]` | 12 cores | 39.9 h in all | 478, free |
+  | scan blocks 18–23 (recall) | Vanda | `1761016[18–23]` | 12 cores | 13.7 h in all | 164, free |
+
+  - Atlas: every task 5–32 exit 0, 12 cores used of 12. Task 0 ran 6 min 20 s and was deleted (exit 271) with no record, as the 2026-12-15 entry says. No Atlas log exists for tasks 33–42; the run's working notes (not in the repository) say they were deleted while queued on 2026-12-20 and run on Vanda as `1790744[]`, on the owner's word. `1790744[]`'s request (50 cores, 340 GB, 9 h, `-q auto -P CFP05-SF-180`) is from the same notes, since PBS's job history has expired; its logs show 50 workers, on the charged nodes CN-076 to CN-147.
+  - `1790744[]` read its fields from `/scratch/e1353371/s1_phase4_knn_fields_r`.
+  - `1761014[]` and the other free-queue jobs ran on IN-* nodes and CN-159 and CN-161.
+  - The cores of the scan, recall and fidelity jobs are the 2026-12-15 table's. Their logs record no worker count.
+- **Merging.** The 28 Atlas kNN records were copied to Vanda `~/s1_phase4_control_r/atlas_records/` and into `records/`. All 28 have the same md5 on Atlas, in `atlas_records/` and in `records/` (checked 2026-12-23). `records/` holds 84 files: 70 kNN records (seven models, blocks 00000–00900), 8 Type-I records, 4 positive-placement records, the designed-response record and `response.json`.
+- **Compose.** `1796471`, from `~/s1_lockin_inputs/p4compose.pbs` (not in the repository): 4 cores, 64 GB, 12 h, no queue or project line; the working notes say it ran on the free `cpu_parallel` queue. It checks that the clone `~/gcpsig-reading` is at `2acecc6a` and clean in `src/`, `configs/` and the driver, and runs `scripts/study1_phase4_control_run.py compose` with the calendar, the records, the scan directory `/scratch/e1353371/s1_phase4_scan_r` and `--record-logs ~/s1_phase4_control_r/compose_logs`. IN-017, 2026-12-21 09:53:05–09:53:50. The log reads "passed=True stand_in=False".
+- **Cost.** About 9,860 core-hours in all: 6,352 charged (5,345 on Atlas's `gcp_gdelt_probe`, 1,006 on Vanda's `CFP05-SF-180`) and 3,510 on Vanda's free queue. The 2026-12-15 entry expected 13,200–15,200.
+- **Output.** `~/s1_phase4_control_r/verdicts/phase4_enrichment_control.json`, sha256 `7526ec6d73b74e5c4c2878c85f7734baa27a9629e1bc5602713768b8ee5ce641`, at `2acecc6a`, import manifest clean (32 files), timestamp 2026-12-21 01:53:50 UTC. Nothing is copied into a repository path.
+
+**Result.**
+- **The verdict: `passed` true, `synthetic_stand_in` false, no failure reason.** Every part names `4eab5aa5…` as its computing commit, from its record: Type-I, kNN, positive, response, fidelity, diurnality and recall.
+- **Configuration echo.** Calendar sha256 `7710f01b…` (the events digest, equal to the registered `PHASE4_CALENDAR_SHA256`; the calendar file's own sha256 is `6fac79fc…`, 2026-12-15), 429 headline events, grid 5,844 days from 2000-01-01, α = 0.01, 9,900 replicates an arm, family size 0.005 over 8 arms, kNN cut 22, fidelity band 38.94, seed 20260506, 800 replicates for the positive placements.
+- **(a-i) and (a-ii).** 9,900 replicates an arm; an arm fails at 133 rejections (one-sided exact binomial at 0.005/8 = 0.000625). The last column is the 2026-10-21 (second entry) count on the same streams, on the 445-event calendar and 5,479 days.
+
+  | arm | stream | p < 0.01 | rate | binomial p | K–S p | | 2026-10-21 |
+  |---|---|---|---|---|---|---|---|
+  | null substrate | 101 | 102 | 0.0103 | 0.394 | 0.784 | passes | 82 |
+  | era | 110 | 105 | 0.0106 | 0.285 | 0.058 | passes | 98 |
+  | seasonal, December | 111 | 72 | 0.0073 | 0.998 | 0.588 | passes | 73 |
+  | seasonal, March | 112 | 89 | 0.0090 | 0.856 | 0.415 | passes | 72 |
+  | New Year | 113 | 56 | 0.0057 | 1.000 | 6×10⁻⁴⁷ | passes | 52 |
+  | weekly | 114 | 89 | 0.0090 | 0.856 | 0.693 | passes | 78 |
+  | diurnal | 115 | 97 | 0.0098 | 0.594 | 0.010 | passes | 74 |
+  | all, with bursts | 116 | 74 | 0.0075 | 0.996 | 2×10⁻¹⁸ | passes | 63 |
+
+  The K–S p is reported and does not gate.
+- **(a-iii) kNN cross-check.** Rejections of 1,000, against 22: era 12, December 14, March 6, New Year 10, weekly 7, diurnal 5, all 10. Every model passes.
+- **(a-iv) Scan fidelity.** Box–Pierce Q over day lags 1–7 on the three replicates: 9.217, 2.710 and 3.422; pooled 15.35, against 38.94. Passes. Lag-1 correlations 0.593, 0.592, 0.593 and lag-2 0.265, 0.265, 0.266, against the modelled 2/3 and 1/3. No replicate has a day with no scored window. Each replicate's §6.6 p: 1.0, 0.205, 0.795.
+- **(b) Positive control.** 800 replicates, α = 0.01.
+
+  | placement | magnitudes | power |
+  |---|---|---|
+  | aligned, central window | 0, 0.5, 1, 2, 4 | 0.015, 1.0, 1.0, 1.0, 1.0 |
+  | aligned, across the run | 0, 0.01, 0.02, 0.04, 0.08 | 0.00875, 0.08625, 0.37125, 0.98, 1.0 |
+  | independent, across the run | 0, 0.01, 0.02, 0.04, 0.08 | 0.0075, 0.01, 0.0075, 0.00375, 0.0075 |
+
+  - Both aligned placements reach 1.0 at their top magnitude, against 0.80. The independent placement stays at or below 0.01, and the ToD-matched arm reads 0.00625. Both are within α + 3 SE (0.0206 at 800 replicates, computed here). The verdict records `discrimination_passed` true.
+  - Scan recall on one replicate through the real scan: aligned 1.2066 over 467 runs, independent 1.2036 over 479 runs, SE 0.0081. Equal within 3 SE. Reported.
+- **(c) Diurnality.** Autocorrelation at the diurnal period 0.00119, 0.00112 and 0.0000057; time-of-day amplitude 0.0342, 0.0346 and 0.0359, on the three fidelity replicates. Reported; not gating.
+
+**Limits.**
+- **Synthetic data only.** This is the control. The real-archive Phase 4 has not run, and the main-set clone of (a-iv) runs after K.
+- **The records predate R.** They were computed at `4eab5aa5` before R, with the files they import frozen (2026-12-15). Their tie to R is that those 33 files' blobs equal R's, and that the compose's own manifest equals R's. The verdict was composed before R″; its manifest equals R″'s too.
+- **A pre-split commit in the verdict.** Each part names `4eab5aa5…`, a hash of the repository before the split of 2026-12-15. It is not an object in `gcp-signature-study`; `docs/commit_map.tsv` maps it to `ca8947db`. The gate's part-commit check (`commit_failures`) reads the hash's form and source, not whether git resolves it.
+- **Two clusters, two Python builds.** Atlas ran Python 3.11.16 and Vanda 3.11.15, with the same NumPy, SciPy, scikit-learn and pandas (2026-12-15). Each kNN record, one block of 100 archives, was computed whole on one cluster; the seasonal-March model has blocks on both.
+- **Vanda's exit statuses are not recorded in its logs,** and PBS's job history has expired. Every Vanda log reaches its `finished:` line and names the record it wrote.
+
+**Decides.** §6.8 item 5: "A failure of any part of (a) demotes the dependent outcomes per §10, as for §6.8.2." No part of (a) fails, and the verdict exists. §10's row "§6.8.5(a), Type-I, or the §6.8.5 verdict missing | demotes 1, 4, 5, 13" is therefore not met. "§6.8.5(b), positive control | a reported finding": (b) shows no shortfall. Outcomes 5 and 13 stay reachable as far as this control decides them. Outcomes 1 and 4 are already demoted by §6.8.2's Phase-5 arm (amendment 2026-12-18, second entry).

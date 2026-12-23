@@ -1958,3 +1958,112 @@ for n in (37, 50, 65):
 **Caveats.** The read-out uses the runner's internal `_test_power`, not `decide`; it reads the same records, in the same order. Step 4's records were not complete when it ran.
 
 *Note (2026-12-21, after R″).* The run this entry reads is not the run §9.4's verdict is composed from. The verdict reads records of one commit, drawn at R″'s code, so the battery is drawn again from its plan at `367d4a22` (`docs/amendments.md` 2026-12-21, second entry). This entry's read-out stands as a measurement of the first run's records.
+
+## 2026-12-23 — §9.4 at lock-in: the verdict. §6.9.2 and §6.9.4 survive at the provisional minimums, §6.9.1 and §6.9.3 are demoted where a power cell's stratum falls under them, and the joint false-positive rate is 0.0515 against 0.10. The redrawn records equal the first run's
+
+**Status of analysis at time of measurement:** after R″ (`b124f83e`, amendment 2026-12-21, first entry) and the header commit recording it (`367d4a22`), before K. No main-set file has been requested. Synthetic replicates only: no archive file is read.
+
+**Why.** §9.4's battery lock measures each primary test's power, the joint false-positive rate of §7.7's rules and the adequacy of the provisional minimums, and the lock-in gate reads its verdict at K. The first run's records name two commits, so no verdict could be composed from them, and the battery was drawn again from its plan at R″'s code (amendment 2026-12-21, second entry). This is that run.
+
+**What ran.**
+- **Code.** The clone `~/gcpsig-batlock` on Vanda, detached at `367d4a22`; its `src/` and harness scripts are R″'s, and the verdict's import manifest reads clean. The job file `scripts/hpc/lockin/study1_battery_lockin.pbs` has one working-copy edit: `PRECOMMIT_SHA` is set to R″.
+- **The plan.** The plan step (Vanda `1798295`) read the same input files as the first run's plan, at the same paths: the event-set verdict, the period floors' verdict, §6.9.9's verdict, the battery's central plan, the main-set calendar, the registry snapshot of 2026-09-26 and both raters' sheets. Its lock plan `lock.json` (sha256 `3261812b2c673b8bf2487ce4551727822e717aa09857b82d4109ac920062813a`; real, c 0.5, κ 175/339, §6.9.9 `passed` false) is byte-identical to the first run's, as are the period designs and the outage top's plan. The first owed step (`1798299`) wrote the first run's 400 round-1 lines, line for line apart from their paths.
+- **The driver.** The rounds were driven by a script on the cluster, not in the repository: `~/s1_lockin_inputs/battery_driver_rpp.sh` (sha256 `195e3b15b9ef95d4a28cacd7d4c0fb9b7a1bab7ce361e7295fe955e752a7fd66`), run by `battery_driver_rpp.pbs` (sha256 `9a2f2e9ef030d3740dfa90f0e4a79e8e62d56cbab12a3f095c74ab99611ef3b9`) as a one-core free-queue job pinned to node `cn-160`, since the free queue's `IN-*` nodes refuse job submission. Each round it:
+  - checks every owed line is a harness command;
+  - splits the lines over at most six charged jobs of 36 cores each, sized from each line class's measured time;
+  - waits for every job to exit 0 with no empty record;
+  - runs the comparison below;
+  - runs the owed step again.
+
+  It stops on a non-zero exit, an empty record, a line that is not a harness command, a failed submission, a difference from the first run, or 20 rounds, and it stops for compose, run by hand, when nothing is owed. Driver jobs:
+  - `1798325`: deleted with round 1's first submission (below);
+  - `1798689`: stopped at 01:25 on 2026-12-22, when a failed queue query read as a finished job while a round-1 job ran. No record was affected. The driver was changed to read a job as finished only from its recorded state, and to retry reading its exit status;
+  - `1801055`: ran from round 1's end to the empty owed list, exit 0.
+- **The rounds.** All charged to the project, each job 36 cores unless noted.
+
+  | Round | What it drew | Lines | Jobs | Wall | Core-hours |
+  |---|---|---|---|---|---|
+  | 1 | outage top's first shares; period sizing, both rosters | 400 | `1798691`–`1798696` | 6.3–7.7 h | 1,436 |
+  | 2–8 | the outage top's ladder rungs and the sizing summaries | 102, then 100 a round | `1801061`, `1801096`, `1801109`, `1801124`, `1801184`, `1801208`, `1801232` (24 cores) | 2–4 min each | 8 |
+  | 9 | central sizing | 27 | `1801256` (27 cores) | 10 h 48 min | 292 |
+  | 10 | power at the provisional minimums | 1,280 | `1806606`–`1806611` | 3 h 27 min–3 h 29 min | 747 |
+  | 11 | the nulls' first 250 | 1,850 | `1808683`–`1808688` | 2 h 35 min–2 h 37 min | 563 |
+  | 12 | `missing_null_cell~r0.01` on to 2,000, period reading (its first 250 already recorded, so 1,750 ran) | 2,000 | `1809963`–`1809968` | 2 h 45 min–2 h 46 min | 595 |
+  | 13 | the unthinned rosters' rows | 2,300 | `1812079`–`1812084` | 7 h 58 min–8 h 7 min | 1,729 |
+
+  Round 1 was first submitted as three 72-core jobs (`1798329`–`1798331`). No whole node was free, since the idle charged nodes were down or offline, and they were deleted before starting, with no record. Round 10 drew 480 central lines where the first run drew 720: under amendment 2026-12-21, §6.9.3 is demoted at step 0 and owes no power cell.
+- **Compose.** `1815945`, 1 core, 2 min, exit 0, 4.9 GB at most.
+- **Cost.** About 5,370 core-hours, all charged. Reaching the point where the first run stood, the end of the nulls' first stage (round 11), took about 3,046 against the correction's "at most about 2,800". By part: round 1 (the period sizing, both rosters, and the outage top's first shares) 1,436 against about 1,280 (800 and 480), central sizing 292 against about 190, power at the minimums 747 against about 770, and the nulls' first stage 563 against about 590. Round 1's sizing tasks took 6.3–7.7 h on 36-core jobs sharing their nodes, against about 4.0 h (base roster) and 6.7 h (unthinned) on the first run's 72-core jobs.
+- **Output.** `~/s1_battery_rpp/battery.json`, sha256 `010eca219980aa5694097310ee1de8c020ff853e96c35534ce37ad11bf1d6432`, with its deposit `battery_deposit/` (`lock_sha256` `3261812b…`, `records_sha256` `ae3915d487c7065c80c0772daa0d83800aff2baf7a4ad651af362e412ccb3aef`, 495 MB). Its `git_commit` and `records_commit` are both `367d4a22`. The run directory, the first run's and the cluster scripts are copied to `/Project_Storage/CFP-05/CFP05-SF-180/study1_battery_2026-12-23/`, read-only, with a SHA-256 manifest for each directory (20,274 files, none mismatched). Nothing is copied into a repository path.
+
+**The comparison with the first run.** The amendment states: "The redrawn records are compared with the first run's, field by field, apart from their commit and timing fields. Any difference beyond floating-point rounding stops the run. The comparison is reported with the verdict."
+- **How.** After every round the driver ran `~/s1_lockin_inputs/battery_compare.py` (a cluster script, not in the repository) on each new file with a file of the same path in the first run. It compares every field, floats to a relative 1e-9, setting aside:
+  - `commit` and `provenance` (commit, host, start time, wall time, memory);
+  - `cpu_seconds` and `finished`, timing;
+  - `sized_sha256`, the SHA-256 of a sizing summary. A summary carries its own commit, so its hash differs between the runs by construction. The summaries themselves are compared field by field.
+- **Result.** 4,270 files had a first-run counterpart:
+  - **4,268 are identical.** No float differs, even to rounding.
+  - **2 are expected:** the central plans at the provisional minimums, `plan_00.json` and `plan_01.json`. The first run's list §6.9.3's three category cells, and this run's do not, under amendment 2026-12-21. Every other field is equal. The first run's null plans, drawn after R″, already had no category cells.
+  - **None differs otherwise.**
+
+  The 4,051 files of rounds 12 and 13 have no counterpart: the first run did not reach them.
+- **Two changes to the script during the run.** Each was made after a check by hand flagged the files, and before the driver compared them.
+  1. **2026-12-22, 08:02.** `finished`, a central sizing's end time, was added to the fields set aside. Round 9's first 14 central sizings differed from the first run's in it alone. It is a timing field. The version before this change was not kept; the one after it is kept as `battery_compare_2026-12-22_v2.py` (sha256 `c0f511008b4ec7f4beb82ac5a0f9c6864c7601d88f5021ab751923adcf66f813`).
+  2. **2026-12-22, 15:31, at the protocol owner's word.** A power plan (`plan_NN.json`) that is the first run's with some of §6.9.3's category cells removed, from both its cell list and its replicate counts, in the same order and with every other field equal, is counted as expected and listed in the round's report. Any other difference still stops the run (sha256 `177aab9051c03fc962bc607b944206471eb92fab7407e329a6fb2d19d2279f82`). **Under the amendment as written, the run would have stopped after round 10** on the two plans above. They differ because the amended rule owes §6.9.3 no power cell, not because any draw differs: each replicate's seed is fixed by the lock plan, and every record the two plans led to is identical.
+
+**Result.**
+- **The tests.**
+
+  | Test | Outcome |
+  |---|---|
+  | §6.9.1 device family | demoted at step 1: the stratum of its power cell `family:PEAR_portable` does not reach the minimums on the geometry's composition (amendment 2026-12-21) |
+  | §6.9.2 population density | survives at the provisional minimums |
+  | §6.9.3 event category | demoted at step 0: the stratum of its power cell `category:broadcast_synchronous` does not reach the minimums (amendment 2026-12-21). Its final κ, 175/339 = 0.516, is also below 0.6 |
+  | §6.9.4 timing and archive | survives at the provisional minimums |
+  | §6.9.9 mask family | demoted: its validation failed (amendment 2026-12-19) |
+
+- **The minimums** stay at the provisional values: 20 contributing eggs, 4 eggs per family per event, and 30 events per category, per egg and per family.
+- **Power at the provisional minimums, α = 0.05.** Replicates reading consistent, of 400:
+
+  | Test | Cell | Central | Sign-keeping | Sign-flipping |
+  |---|---|---|---|---|
+  | §6.9.1 | PEAR_portable | 400 | 400 | 1 |
+  | §6.9.1 | Mindsong | 400 | 400 | 2 |
+  | §6.9.1 | Orion | 391 | 398 | 2 |
+  | §6.9.2 | population | 365 | 348 | 400 |
+  | §6.9.4 | missing_cell | 400 | 400 | 400 |
+  | §6.9.4 | missing_outage | 400 | 400 | 400 |
+
+  §6.9.1 is below 80% on the sign-flipping reading at step 0, so it climbs to step 1, where it is demoted. §6.9.2 reads 0.9125, 0.87 and 1.0 and §6.9.4 1.0 throughout, so both reach the target at step 0. No §6.9.3 cell was read: the test was demoted before its power.
+- **The joint false-positive rate at α = 0.05,** with §6.9.1 and §6.9.3 left out of §7.7's rules. Replicates naming a mechanism:
+
+  | Null | Central | Sign-keeping | Sign-flipping |
+  |---|---|---|---|
+  | background alone | 11 / 250 | 9 / 250 | 9 / 250 |
+  | per-cell missingness 0.01 | 10 / 250 | 103 / 2,000 | 103 / 2,000 |
+  | per-cell missingness 0.05 | 9 / 250 | 8 / 250 | 8 / 250 |
+  | per-cell missingness 0.20 | 11 / 250 | 10 / 250 | 10 / 250 |
+  | whole-egg outage 0.01 | 9 / 250 | 10 / 250 | 10 / 250 |
+  | whole-egg outage 0.05 | 2 / 250 | 8 / 250 | 8 / 250 |
+  | whole-egg outage 0.20 | 3 / 250 | 10 / 250 | 10 / 250 |
+
+  Every null was within target at its first 250, except per-cell missingness at 0.01 on the two period halves. It had 19 of its first 250, above the 14 that settles a null there, so it ran on to 2,000. The readings' rates are 0.044 (central), 0.0515 and 0.0515. **The battery's rate is 0.0515**, its exact one-sided 99% upper bound 0.064, against the target of 0.10. **The target is met at α, so the fallback is not adopted.**
+- **§6.9.4's own rejections on each null** (the counts in the same cells as above): central 11, 11, 9, 11, 10, 2, 3; each period half 9, 105, 9, 11, 10, 10, 10. In every cell they are the same in the two period halves, and the joint count is at most two below them. The halves' statistics differ record by record (checked on the 2,000 records of `missing_null_cell~r0.01`); §6.9.4's counts do not, and the joint counts track them.
+- **The unthinned rosters** (geometry `main_upper`; §9.4, Geometry; reported beside the verdict, deciding nothing). Each power cell at 400 replicates, and each null at its first 250 with no second stage:
+  - power (central / sign-keeping / sign-flipping): PEAR_portable 1.0 / 1.0 / 0.0025, Mindsong 1.0 / 1.0 / 0.0125, Orion 0.9975 / 0.9975 / 0.0025; population 1.0 / 0.965 / 1.0; §6.9.4's two arms 1.0 throughout;
+  - the nulls' rates: central 0.068 (largest null, per-cell missingness 0.05: 17 of 250, upper bound 0.114), each period half 0.056 (whole-egg outage 0.05: 14 of 250, upper bound 0.099).
+- **Sizing.** These mechanisms were sized unreachable within their search ranges, and their power was read at the range's top (§9.4):
+  - on the sign-flipping half, every family, category and population cell;
+  - §6.9.4's two arms on both period halves and on the central reading.
+
+**Limits.**
+- **§6.9.1's failure on the sign-flipping half is not traced.** §6.9.2 reads 1.0 on that half, but every family cell reads 0.0025 to 0.005 (2026-12-21 entry). The verdict does not depend on why, since the stratum rule demotes §6.9.1 at step 1 either way.
+- **The unthinned report is an upper bound on the rosters** (§9.4, Geometry) and decides nothing. Its central null rate, 0.068, exceeds the gate's 0.044.
+- **The comparison script and the driver are not in the repository.** Their copies, with SHA-256s, are under project storage.
+
+**Decides.** Under §9.4 and §10:
+- §6.9.2 and §6.9.4 run as primary tests at the provisional minimums. The battery's run reads those minimums from `configs/registered.yaml`.
+- §6.9.1 and §6.9.3 are demoted to exploratory, and §6.9.9 stays demoted. §10 records each demotion in the amendment log: the K step drafts the entries for §6.9.1 and §6.9.3 from the lock-in gate's demotions, for the owner to read and commit. §6.9.9's is amendment 2026-12-19.
+- The joint false-positive target is met at α = 0.05, with no fallback.
+
+The lock-in gate re-derives the verdict from `battery_deposit/` at K.

@@ -6524,6 +6524,96 @@ Neither is a re-cut. Any change to a cut or a region would be a separate, dated 
 
 **Decides.** Nothing. The figures go to the owner.
 
+## 2026-12-16 — §9.1 and §9.2 at lock-in: c = 0.5 is selected, ρ\* = 4.111×10⁻⁴, the threshold is 2.516×10⁻⁴, and power at ρ_w is 0.994; the Outcome-8 set finds no clean window
+
+**Status of analysis at time of measurement:** after R (`0ff8ad6b`) and the header commit recording it (`fea3f11b`), before R′ and before K. No main-set file has been requested. Synthetic data only, at the main set's size (§6.8.7's synthetic main-set replication): no archive file is read.
+
+**Why.** §9.1 selects c and §9.2 measures ρ\*, the threshold and the floors that K registers. The same run carries §6.8.3's set-level power gate on generator (ii) and the §6.8(v) Outcome-8 set. The lock-in gate reads both verdicts at K. This is their registered run, at R.
+
+**What ran.**
+- **Code.** The clone `~/gcpsig-eventset` on Vanda, at R `0ff8ad6b`. The job file `scripts/hpc/lockin/study1_event_set_calibration.pbs` has one working-copy edit: `PRECOMMIT_SHA="set-at-R"` became `"0ff8ad6ba30a9ffdba5a7b8c8bbab646f9c24409"`. The header asks for project `CFP05-SF-180`, 72 cores, 96 GB and 24 h. Its recipe submits the Test-C and write steps at 1 core and 8 GB, and the Outcome-8 step at 12 h.
+- **Jobs.** All exit 0, all on Vanda's charged nodes.
+
+  | job | step | node | start–end (+08, 2026-12-16) | wall | CPU use | peak RSS |
+  |---|---|---|---|---|---|---|
+  | `1767911` | calibrate (pass 1, selection, final curve, threshold, Phase-5 floor) | GN-A40-067 | 17:25:01–21:22:07 | 3 h 57 min | 7,107% | 1.24 GB |
+  | `1767912` | Test-C floor | CN-148 | 21:22:13–22:02:33 | 40 min | 1 worker | 0.50 GB |
+  | `1767913` | Outcome-8 set | GN-A40-059 | 21:22:15–22:55:10 | 1 h 33 min | 7,101% | 0.90 GB |
+  | `1767914` | write the verdicts | GN-A40-076 | 22:55:21–22:55:36 | 15 s | | |
+
+  Stage times in the logs: pass 1 5,965 s, selection 1,864 s, final curve 5,972 s, threshold 106 s, Phase-5 floor 309 s, Test C 2,405 s, Outcome 8 5,563 s.
+- **Cost.** About 397 core-hours, charged to `CFP05-SF-180`: 284.5 for the calibrate job and 111.5 for the Outcome-8 job, at 72 cores each, and under 1 for the Test-C and write jobs at 1 core each. The requested cores of the Test-C and write jobs (`1767912`, `1767914`) come from the job file's recipe, since PBS's job history has expired.
+- **Outputs.** Both written at `0ff8ad6b`, import manifest clean (36 files, every blob equal to R's), timestamp 2026-12-16 14:55:36 UTC. Nothing is copied into a repository path.
+  - `~/s1_event_set_calibration/verdicts/event_set.json`, sha256 `db097fb2850ada487fc56cb66f437db74fa99df64eca854d819e7bc14a46284e`.
+  - `~/s1_event_set_calibration/verdicts/outcome8_set.json`, sha256 `d576399b175f34fac74c53fee9d9f58261c8f400d95364fc25174caf7537bc77`.
+
+**Result.**
+- **Geometry.** B = 10,000, T = 900 s, L = 5, τ_s = 3 s, M = 467 events, 10 baselines an event, N = 30 eggs, seed 20260506, polynomial features (digest `67d2b0fe…`). Anchors: ξ₀ = 4.26×10⁻⁵ and ρ_w(30, 900 s) = 5.429×10⁻⁴.
+- **Pass 1 (c = 1).** ρ\*₍c₌₁₎ = 4.500×10⁻⁴. This is the selection point.
+- **Pass 2: selection at ρ\*₍c₌₁₎**, 1,900 replicates an arm. A c is excluded at 112 or more Type-I rejections; none is.
+
+  | c | power | SE | Type-I |
+  |---|---|---|---|
+  | 0.25 | 0.4289 (815) | 0.0114 | 0.0421 (80) |
+  | **0.5** | **0.9174 (1,743)** | 0.0063 | 0.0453 (86) |
+  | 1.0 | 0.8042 (1,528) | 0.0091 | 0.0453 (86) |
+  | 1.5 | 0.6105 (1,160) | 0.0112 | 0.0411 (78) |
+  | 2.0 | 0.4963 (943) | 0.0115 | 0.0426 (81) |
+  | 3.0 | 0.3942 (749) | 0.0112 | 0.0432 (82) |
+
+  The tie set is {0.5}. **Selected c = 0.5.** The selection did not fail.
+- **(a) Final curve at c = 0.5**, 800 replicates a point.
+
+  | ρ | Test A | Phase 5 joint |
+  |---|---|---|
+  | 1.42×10⁻⁵ | 0.0538 (43) | 0.0438 |
+  | 2.569×10⁻⁵ | 0.0513 (41) | 0.0388 |
+  | 4.26×10⁻⁵ (ξ₀) | 0.0650 (52) | 0.0575 |
+  | 4.647×10⁻⁵ | 0.0500 (40) | 0.0650 |
+  | 8.407×10⁻⁵ | 0.0850 (68) | 0.1063 |
+  | 1.521×10⁻⁴ | 0.1463 (117) | 0.3275 |
+  | 2.751×10⁻⁴ | 0.4375 (350) | 0.8050 |
+  | 4.977×10⁻⁴ | 0.9725 (778) | 1.0 |
+  | 5.429×10⁻⁴ (ρ_w) | 0.9938 (795) | 1.0 |
+  | 9.004×10⁻⁴ | 1.0 | 1.0 |
+  | 1.629×10⁻³ | 1.0 | 1.0 |
+
+  The verdict records the curve monotone.
+- **(b) ρ\* = 4.111×10⁻⁴**, not at the grid's floor. ρ\*/ρ_w = 0.757. Phase 5's 80% point on this curve, ρ\*_P5, is 2.734×10⁻⁴.
+- **(c) Threshold = 2.516×10⁻⁴**, the median set-level MMD² over 200 replicates at ρ\*. IQR [1.577, 3.487]×10⁻⁴. Rejection rate there 0.895, Wilson [0.845, 0.930].
+- **(d) Power at the anchors**, with 95% Wilson intervals: at ξ₀ 0.065 [0.050, 0.084]; at ρ_w 0.994 [0.986, 0.997].
+- **(e) Level shares at ρ\*** (median c-scaled share, levels 1–5): c = 0.5 (−0.021, 0.471, 0.075, 0.397, 0.042); unscaled (−0.001, 0.046, 0.033, 0.645, 0.267). Two replicates are degenerate. The per-replicate level MMDs are recorded for all 200 replicates.
+- **Test-C AUC floor.** Median 0.5363 over 15 replicates at ρ\*, each a nested 5 × 5 cross-validation, at c = 0.5.
+- **Phase-5 floor.** At ρ\*_P5 = 2.734×10⁻⁴, 400 replicates: joint power 0.8075 [0.766, 0.843], median joint MMD² 2.3530×10⁻³. Test A's power there is 0.325. The block is drawn at c = 1.0, the fixed `PHASE5_FLOOR_C_PHI`: M_b reads no c, and c enters only the replicate seeds (amendment 2026-09-30, second entry).
+- **§6.8.3's set-level power gate (generator (ii) at ρ_w).** Passes: 0.994 against 0.80.
+- **Beside the provisional values** (§9.1 and §9.2, 2026-08-24): ρ\*₍c₌₁₎ 4.500 against 4.59 (×10⁻⁴); power by c {0.43, 0.92, 0.80, 0.61, 0.50, 0.39} against {0.44, 0.92, 0.82, 0.65, 0.53, 0.41}; the same c; ρ\* 4.111 against 4.11 (×10⁻⁴); threshold 2.516 against 2.59 (×10⁻⁴); rejection rate at the threshold 0.895 against 0.835.
+- **The Outcome-8 set (§6.8(v)).** c = 0.5, sign-balanced injection, 900 replicates a point.
+
+  | ρ / ρ_w | ρ | Phase 5 joint | Test A |
+  |---|---|---|---|
+  | 0.2 | 1.086×10⁻⁴ | 0.0444 | 0.0567 |
+  | 0.5 | 2.715×10⁻⁴ | 0.0544 | 0.0567 |
+  | 1 | 5.429×10⁻⁴ | 0.0489 | 0.0467 |
+  | 3 | 1.629×10⁻³ | 0.1189 | 0.0744 |
+  | 9 | 4.886×10⁻³ | 1.0 | 0.1633 |
+  | 27 | 1.466×10⁻² | 1.0 | 0.9822 |
+  | 81 | 4.398×10⁻² | 1.0 | 1.0 |
+
+  - Phase 5 reaches 0.80 at ρ = 3.808×10⁻³ (7.01 ρ_w). Test A passes the 0.10 bar at ρ = 2.234×10⁻³ (4.11 ρ_w). The verdict records `clean_window_exists` false.
+  - The harness is informative, and Phase 5's curve is monotone.
+  - Routing at ρ_w, of 900: both reject 5, Test A only 37, Phase 5 only 39, neither 819.
+  - The c = 1 pole: at ρ_w, Test A 0.0478 and Phase 5 0.0467; at 27 ρ_w, Test A 0.9422 and Phase 5 1.0.
+
+**Limits.**
+- **Synthetic data only.** Every number is a Monte Carlo estimate on the synthetic main-set replication. None is a statement about the archive.
+- **The §7.6 lock check is not read here.** The per-replicate record it needs is in the verdict. The share-region count is the lock-in gate's to read at K.
+- **Two core counts are from the recipe.** See Cost.
+
+**Decides.** §6.8: "A failure of the §9.1 φ-selection or §9.2 effect-size calibration **blocks** the tests that consume it, which are the Phase-3 tests, and so blocks lock-in." Neither failed. K registers c = 0.5, ρ\* = 4.111×10⁻⁴, the threshold 2.516×10⁻⁴, the Test-C floor 0.5363 and the Phase-5 floor 2.3530×10⁻³ (§9.2's deliverables). Under §10's map:
+- §6.8.3's set-level power gate passes, so it does not block lock-in.
+- The §6.8.3 Phase-5 arm on generator (ii) reads 1.0 at ρ_w on a monotone curve, so its row demotes nothing.
+- The verdict records the §6.8(v) harness informative and the set-level verdict is present, so its row demotes nothing. The finding reported is that no clean window exists. Outcome 8 is already demoted by §6.8.2's Phase-5 arm (amendment 2026-12-18, second entry).
+
 ## 2026-12-18 — §6.8.2 at lock-in: 10 of the 200 seeded placements cannot be drawn, each on event 25, a registered window of 30 days; the other 190 draw, matching included
 
 **Status of analysis at time of measurement:** after registration (R = `0ff8ad6b`, OSF 2026-12-16), before K. No main-set file has been requested. The tuning set is fetched and cleaned (`docs/phase1_diagnostics.md` 2026-12-16). §6.8.2's lock-in run had read 59 of its 200 placements and stopped. This diagnostic reads the registry's windows and the tuning archive's valid-cell index only, never a trial value.
@@ -6620,3 +6710,288 @@ Neither is a re-cut. Any change to a cut or a region would be a separate, dated 
 - **Nothing more is read.** No re-run and no further test of the stream is made. The verdict is the registered one.
 
 **Decides.** Under §10's map, the Phase-5 arm's failure demotes Outcomes 1, 4, 6 and 8, and Phase 5 to exploratory supplementary analysis. The Test-A arm's pass leaves lock-in unblocked. The owner accepted the demotion as registered on 2026-12-18. It is recorded in amendment 2026-12-18 (second entry).
+
+## 2026-12-18 (fourth entry) — §6.8.1 at lock-in: both arms pass on the pseudorandom clone; every stream's K–S p is above 0.44, and no stream has more than 10 of 200 below 0.05
+
+**Status of analysis at time of measurement:** after R (`0ff8ad6b`) and the header commit recording it (`fea3f11b`), before R′ and before K. No main-set file has been requested. The tuning set's archive files (1998-08-01 to 1999-12-31) are read, as §6.8.1's clone construction requires.
+
+**Why.** §6.8.1's pseudorandom control is one of the null controls the lock-in gate reads at K (§6.8 item 1, §10). This is its registered run.
+
+**What ran.**
+- **Code.** The clone `~/gcpsig-pseudorandom` on Vanda at `fea3f11b`, whose `src/` and drivers equal R's. The job file's one working-copy edit sets `PRECOMMIT_SHA` to R `0ff8ad6b`. The header asks for project `CFP05-SF-180`, 50 cores, 200 GB and 24 h.
+- **Plan.** Real archive, c = 0.5 from the event-set verdict, registry snapshot `ee5479c1…`, the tuning archive under `~/s1_phase1_run/`, 200 replicates, 41 events, B = 10,000, 1,000 Phase-5 null draws. `plan.json` sha256 `10cc54356982281e11c0f86e1ebddc16bfc68dbf4feae3af7ba628b5282946dc`. Event 44 is read once, by event 43.
+- **Jobs.** All exit 0.
+  - Plan `1771927`, CN-148, 2026-12-17 11:09:11–11:09:33.
+  - Pilot `1771928`, GN-A40-076, 2 workers, 56 min wall. It recorded replicates 0 and 1, about 3,354 s each. Its requested core count, and so its cost, is not known: PBS's job history has expired and the log does not record it.
+  - Run `1772359[0–1]`, 12 workers each, on Vanda's free queue (charge 0). The queue comes from the run's working notes (not in the repository), since PBS's job history has expired; the nodes, IN-015 and IN-008, are free-pool nodes. Each read 99 replicates beside the one the pilot recorded. Subjob 0: 17:31:54 on 2026-12-17 to 00:16:21, 6 h 44 min. Subjob 1: 19:35:22 to 03:01:36, 7 h 26 min. About 1.0 GB peak each.
+  - Compose `1775397`, IN-006, 2026-12-18 08:59:29–08:59:48. It recorded 200 replicates at `fea3f11b`.
+- **Cost.** The run: 170 core-hours on the free queue (12 cores × 14.18 h), 150 core-hours of CPU. Plan and compose are under a core-hour each. The pilot's is not recorded (above).
+- **Output.** `~/s1_pseudorandom/pseudorandom.json`, sha256 `787ea4c091d1a547366285c11067b40e3e066e7c67f8573a47c331f7de59224b`, at `fea3f11b`, import manifest clean (87 files). `synthetic_stand_in` is false. Nothing is copied into a repository path.
+
+**Result.**
+- **Test-A arm: passes.** Each stream is read at α/3; 18 or more of 200 below 0.05 fails.
+
+  | stream | K–S D | K–S p | below 0.05 | binomial p | |
+  |---|---|---|---|---|---|
+  | central window | 0.0437 | 0.824 | 7 | 0.876 | passes |
+  | period, sign-keeping | 0.0471 | 0.748 | 10 | 0.545 | passes |
+  | period, sign-flipping | 0.0482 | 0.724 | 6 | 0.938 | passes |
+
+  Test A's combined decision p rejects in 6 of 200 (0.030). Reported.
+- **Phase-5 arm: passes.** Each stream is read at α/2 = 0.025; 17 or more of 200 below 0.05 fails.
+
+  | stream | K–S D | K–S p | below 0.05 | binomial p | |
+  |---|---|---|---|---|---|
+  | central M_b joint headline | 0.0602 | 0.446 | 9 | 0.673 | passes |
+  | period reading | 0.0456 | 0.782 | 7 | 0.876 | passes |
+
+  The combined Phase-5 rejection rate is 0.035. Reported.
+- **D⁽²⁾:** K–S D = 0.0925, p = 0.0613. Reported; gates nothing.
+- **Streams:** match 6811, Test A 6812, Phase-5 match 6813, Phase 5 6814.
+- **The clones.** Each replicate's clone holds 514 files. The clone means run from 99.99926 to 100.00073 (median 99.999975), against 100 for Binomial(200, ½). The χ² against Binomial(200, ½) runs from 585,532,620 to 585,709,998 (median 585,620,989). The verdict does not record its degrees of freedom.
+- Replicate 0 read 39 events and 390 baselines.
+
+**Limits.**
+- **One archive.** Every replicate draws a fresh clone, but every clone keeps the 1998–1999 tuning archive's files, eggs, seconds and gaps. The control tests the pipeline on that structure, with random values, and not on any other span.
+- **Before R′.** The verdict was written at `fea3f11b`, before R′. Its import tie passes against R′ and against R″, and no fix since R changes a file under `configs/`. Under the Lock-in clause (amendment 2026-12-18, first entry) it carries over. This is the gate's to confirm at K.
+
+**Decides.** Under §10's map, the Test-A arm's pass means "§6.8.1 or §6.8.2, Test-A arm | lock-in blocked (Phase 3)" is not met by §6.8.1. The Phase-5 arm passes here. §10's row "§6.8.1 or §6.8.2, Phase-5 arm | demotes 1, 4, 6, 8" is already met by §6.8.2's failure (2026-12-18, third entry), so Outcomes 1, 4, 6 and 8, and Phase 5, stay demoted (amendment 2026-12-18, second entry).
+
+## 2026-12-18 (fifth entry) — §6.8.3's generators (i), (iii) and (iv) at lock-in: (iii) separates from (ii), with Phase 5 at most 0.064 against its 0.10 bar; Phase 5 does not detect (i); D⁽²⁾ and Phase 5 both detect (iv)
+
+**Status of analysis at time of measurement:** after R′ (`b38e5a44`, amendment 2026-12-18, first entry) and the header commit recording it (`2acecc6a`), before K. No main-set file has been requested. Synthetic data only, at the main set's size: no archive file is read.
+
+**Why.** §6.8.3's set-level verdicts for generators (i), (iii) and (iv) are read by the lock-in gate at K (§10). Generator (ii)'s gate is in the event-set verdict (2026-12-16). This is their registered run, at the locked c = 0.5.
+
+**What ran.**
+- **Code.** The clone `~/gcpsig-genbattery` on Vanda at `2acecc6a`, whose `src/` and driver equal R′'s. The job file's one working-copy edit sets `PRECOMMIT_SHA` to R′ `b38e5a44`. The header asks for project `CFP05-SF-180`, 72 cores, 96 GB and 12 h.
+- **Jobs.** All exit 0, 72 workers, c = 0.5.
+
+  | job | generator | node | start–end (+08, 2026-12-18) | wall | peak RSS |
+  |---|---|---|---|---|---|
+  | `1776856` | (iv) | CN-142 | 13:03:43–14:21:29 | 1 h 18 min | 0.87 GB |
+  | `1777226` | (i) | CN-057 | 16:20:22–18:00:27 | 1 h 40 min | |
+  | `1777227` | (iii) | CN-044 | 16:22:18–18:24:19 | 2 h 2 min | 0.90 GB |
+
+- **Cost.** About 360 core-hours, charged to `CFP05-SF-180`, at 72 cores a job: 93 for (iv), 120 for (i), 146 for (iii).
+- **Outputs.** At `2acecc6a`, each import manifest clean (35 files). M = 467, N = 30, 10 baselines an event, seed 20260506, B = 10,000. Nothing is copied into a repository path.
+  - `~/s1_generator_battery/generator_i.json`, sha256 `9e81fa53469c293f36794158080ba6bcd3fe1e61673ec21dd431347d27cd283f`.
+  - `~/s1_generator_battery/generator_iii.json`, sha256 `b894aa71acd2aa3fabd983a094c7c4504b94b150e675b68e96318d2dd6f12b91`.
+  - `~/s1_generator_battery/generator_iv.json`, sha256 `305440141586443670ee708af9951c703bf4aec485f344d54896238b3f950ca4`.
+
+**Result.**
+- **(i) Network mean shift**, 800 replicates a point. The grid is δ = (N−1)ρ/√(2N) over the bracket's 11 ρ (design notes, accepted by the owner on 2026-12-05).
+
+  | bracket ρ | δ | Test A | Phase 5 joint |
+  |---|---|---|---|
+  | 1.42×10⁻⁵ | 5.316×10⁻⁵ | 0.0575 | 0.0463 |
+  | 2.569×10⁻⁵ | 9.617×10⁻⁵ | 0.0500 | 0.0488 |
+  | 4.26×10⁻⁵ (ξ₀) | 1.595×10⁻⁴ | 0.0788 | 0.0400 |
+  | 4.647×10⁻⁵ | 1.740×10⁻⁴ | 0.0675 | 0.0550 |
+  | 8.407×10⁻⁵ | 3.147×10⁻⁴ | 0.1463 | 0.0475 |
+  | 1.521×10⁻⁴ | 5.694×10⁻⁴ | 0.3888 | 0.0513 |
+  | 2.751×10⁻⁴ | 1.030×10⁻³ | 0.8900 | 0.0550 |
+  | 4.977×10⁻⁴ | 1.863×10⁻³ | 1.0 | 0.0600 |
+  | 5.429×10⁻⁴ (ρ_w) | 2.033×10⁻³ | 1.0 | 0.0500 |
+  | 9.004×10⁻⁴ | 3.371×10⁻³ | 1.0 | 0.0613 |
+  | 1.629×10⁻³ | 6.098×10⁻³ | 1.0 | 0.0463 |
+
+  Test A reaches 0.80 at δ = 9.260×10⁻⁴. Phase 5's largest power is 0.0613, and the verdict records that Phase 5 does not detect (i). Both curves are monotone; the harness is informative.
+- **(iii) Individual-egg variance inflation**, 900 replicates a point, at the magnitudes s the verdict records.
+
+  | s | Test A | Phase 5 joint |
+  |---|---|---|
+  | 1.000412 | 0.0389 | 0.0544 |
+  | 1.000745 | 0.0511 | 0.0478 |
+  | 1.001235 | 0.0556 | 0.0544 |
+  | 1.001348 | 0.0467 | 0.0489 |
+  | 1.002438 | 0.0644 | 0.0522 |
+  | 1.004410 | 0.1500 | 0.0644 |
+  | 1.007978 | 0.4467 | 0.0467 |
+  | 1.014433 | 0.9633 | 0.0433 |
+  | 1.015745 | 0.9878 | 0.0444 |
+  | 1.026110 | 1.0 | 0.0567 |
+  | 1.047235 | 1.0 | 0.0522 |
+
+  Test A reaches 0.80 at s = 1.01239. Phase 5's largest power is 0.0644, against the 0.10 separation bar. The positive control, generator (ii) at ρ_w on the same harness (900 replicates), reads Test A 0.990 and Phase 5 1.0 [0.9957, 1.0]: Phase 5 is live. Both curves are monotone. **Separation passes.**
+- **(iv) Nonlinear shared-volatility coupling**, 800 replicates a point, at the magnitudes ω the verdict records.
+
+  | ω | Test A | Phase 5 joint | D⁽²⁾ |
+  |---|---|---|---|
+  | 0.00625 | 0.0488 | 0.0513 | 0.0475 |
+  | 0.0125 | 0.0438 | 0.0363 | 0.1750 |
+  | 0.025 | 0.0550 | 0.0413 | 0.9838 |
+  | 0.05 | 0.0475 | 0.0850 | 1.0 |
+  | 0.1 | 0.0575 | 0.7025 | 1.0 |
+  | 0.2 | 0.2438 | 1.0 | 1.0 |
+  | 0.4 | 1.0 | 1.0 | 1.0 |
+  | 0.8 | 1.0 | 1.0 | 1.0 |
+
+  Test A reaches 0.80 at ω = 0.333, Phase 5 at ω = 0.1255. The verdict records that D⁽²⁾ detects (iv) and Phase 5 detects (iv). Both curves are monotone.
+
+**Limits.**
+- **Synthetic data only.** None of these is a statement about the archive.
+- **The job file's header comments are stale.** They give M = 465, and call generator (i)'s grid "BUILT, NOT REGISTERED, the owner's to decide before this runs". The verdicts record M = 467. The design notes record that the owner accepted every fork as built on 2026-12-05, before any replicate. The comments changed nothing that ran.
+
+**Decides.** Under §10's map:
+- "§6.8.3 generators (i) and (iv) | none: (i) is a reference, (iv) calibrates the exploratory §6.7 decomposition; (iv)'s set-level findings are reported". (iv)'s findings are the D⁽²⁾ and Phase-5 detections above.
+- "§6.8.3 generator (iii), Test A's or Phase 5's curve not monotone | demotes 6": both are monotone.
+- "§6.8.3 generator (iii), Phase-5 joint power above its 0.10 separation bar, a Test A that never reaches 0.80 on the grid, a Phase 5 that does not reach 0.80 on its generator-(ii) point at ρ_w, or the set-level verdict missing | demotes 1, 4, 6": none of these holds.
+
+  Neither (iii) row demotes. Outcomes 1, 4 and 6 are already demoted by §6.8.2's Phase-5 arm (amendment 2026-12-18, second entry).
+
+## 2026-12-18 (sixth entry) — §6.8.4 at lock-in: the XOR ablation passes; level 1 detects the marginal bias in 0.918 of 400 simulations, and levels 2..L detect the temporal correlation in 0.970
+
+**Status of analysis at time of measurement:** after R′ (`b38e5a44`, amendment 2026-12-18, first entry) and the header commit recording it (`2acecc6a`), before K. No main-set file has been requested. Synthetic data only: no archive file is read.
+
+**Why.** §6.8.4's XOR ablation is one of the controls the lock-in gate reads at K (§10). This is its registered run, at the registered magnitudes and the locked c.
+
+**What ran.**
+- **Code.** The clone `~/gcpsig-xorverdict` on Atlas at `2acecc6a`, whose `src/` and driver equal R′'s. The job file `scripts/hpc/calibration/study1_xor_verdict.pbs` has one working-copy edit: `PRECOMMIT_SHA` is set to R′ `b38e5a44`.
+- **Job.** `1061170`, project `gcp_gdelt_probe`, 12 cores requested, node cnode-33-43-44. Submitted 2026-12-18 13:06:21, ran 18:19:16–18:38:36 (+08), 19 min 22 s wall, 17 min 28 s of CPU, 131 MB of memory, exit 0. The log reports 1,110 s.
+- **Cost.** About 3.9 core-hours at the 12 cores requested, under Atlas's `gcp_gdelt_probe`. The CPU time shows about one core busy.
+- **Output.** `/hpctmp/e1353371/s1_xor_verdict_r/verdicts/xor_ablation.json`, sha256 `5fddc489c70f617be999d0a666a856398a3b59ef7ecc32cde9877a37306bd64b`, at `2acecc6a`, import manifest clean (38 files). Nothing is copied into a repository path.
+
+**Result.**
+- **Geometry.** 400 simulations a substrate, 20 + 20 paths, N = 30 eggs, c = 0.5, B = 10,000, α = 0.05. Construction as recorded: "sub-path expected signature (tau_s=3s; amendment 2026-07-11)".
+
+  | substrate | magnitude | read | rate | |
+  |---|---|---|---|---|
+  | (i) marginal bias | offset 2.32267×10⁻⁴ | level 1 | 0.9175 (367 of 400) | passes |
+  | (ii) temporal correlation | AR coefficient 0.0743254 | smallest p over levels 2..L | 0.9700 (388 of 400) | passes |
+  | (ii) temporal correlation | AR coefficient 0.0743254 | level 1 | 0.0500 (20 of 400) | reported |
+
+- The verdict records no failure reason, and `passed` is true.
+
+**Limits.**
+- **Synthetic data only.** The ablation shows which level carries each substrate on synthetic paths. It says nothing about the archive.
+- **The verdict is on Atlas's `/hpctmp`.** It is not yet in project storage.
+
+**Decides.** §6.8.4: "Required (directional, as enforced): level-1 MMD detects (i); at least one level n ≥ 2 detects (ii), each at a rejection rate of at least **0.80** over at least 400 simulations". Both hold. §10's row "§6.8.4 | demotes 1, 4, 6, 12" is therefore not met. Outcomes 1, 4 and 6 are already demoted by §6.8.2's Phase-5 arm (amendment 2026-12-18, second entry); Outcome 12 is not demoted by this control.
+
+## 2026-12-19 — §6.8.6's gate-validation at lock-in: both arms pass at the first stage, every half 200 of 200; the uniform effect survives the gate and the carrier egg triggers it, in the central arm and the period arm
+
+**Status of analysis at time of measurement:** after R′ (`b38e5a44`, amendment 2026-12-18, first entry) and the header commit recording it (`2acecc6a`), before K. No main-set file has been requested. Synthetic data only: no archive file is read.
+
+**Why.** §6.8.6's gate-validation writes two verdicts, the central arm's and the period arm's, and the lock-in gate requires both at K (§10). This is their registered run, at the locked c, threshold and period floors.
+
+**What ran.**
+- **Central arm, on Atlas.**
+  - **Code.** The clone `~/gcpsig-genuineness` at `2acecc6a`, whose `src/` and driver equal R′'s. The job file `scripts/hpc/calibration/study1_genuineness_validation.pbs` has one working-copy edit: `PRECOMMIT_SHA` is set to R′ `b38e5a44`.
+  - **Job.** `1061169`, project `gcp_gdelt_probe`, 12 cores, cnode-33-43-44, 2026-12-18 18:08:53–18:19:07 (+08). 10 min 15 s wall, 1 h 28 min of CPU, 3.87 GB, exit 0. The log reports 554 s.
+  - **Cost.** About 2 core-hours at 12 cores, under `gcp_gdelt_probe`.
+  - **Output.** `/hpctmp/e1353371/s1_genuineness/verdicts/genuineness_validation.json`, sha256 `fcd1093e568f0d35a49687b57624e67d0b627e58f56207ddd79d7c2f88e368c5`, at `2acecc6a`, import manifest clean (38 files).
+- **Period arm, on Vanda.**
+  - **Code.** The clone `~/gcpsig-gvper` at `2acecc6a`, whose `src/` and driver equal R′'s. The job file `scripts/hpc/lockin/study1_genuineness_validation_period.pbs` has one working-copy edit: `PRECOMMIT_SHA` is set to R′ `b38e5a44`. Its header is Atlas's (`-P gcp_gdelt_probe -q serial`, 1 core, 4 GB, 48 h). On Vanda it was submitted to the free queue (`auto_free`, project `personal-e1353371`, charge 0), with `CAL_VENV=~/gcpsig-gvper/.venv` (in every log's command line). The queue and project come from the run's working notes (not in the repository), since PBS's job history has expired; the tasks ran on IN-* nodes and on CN-159 and CN-161, which are free-pool nodes.
+  - **Plan.** `1780096`, IN-001, 2026-12-18 22:41:24–22:42:11. Floors 6.110×10⁻⁶ (sign-keeping) and 1.029×10⁻⁵ (sign-flipping), c = 0.5, N = 30, 414 events. `plan.json` sha256 `d931c99995bd4d4b4dcd62ed8bd1dfdf4fdf494a0f65db6b4c04093e50495116`.
+  - **Pilots.** `1780113[0,1]` and `1780114[1900,1901]`, 21–25 min and about 2.06 GiB each.
+  - **Stage 1.** `1780222[2–199]` (the uniform half) and `1780223[1902–2099]` (the carrier half): 396 tasks, all exit 0. Wall 15.6 / 22.8 / 26.6 min (least / median / most), 150.2 h in all; 2.07 GiB at most.
+  - **Compose.** `1782600`, IN-001, 2026-12-19 14:26:03–14:26:56, exit 0, with nothing due.
+  - **Cost.** About 152 core-hours, at 1 core a task, on the free queue.
+  - **Output.** `~/s1_gvper/genuineness_validation_period.json`, sha256 `aaead27e9f9c2ef58076fd6e935704d41a22ea83cc4eaae1677ea4ea1082f41d`, at `2acecc6a`, import manifest clean (93 files). 400 records.
+- Nothing is copied into a repository path.
+
+**Result.**
+- **Central arm.** ρ = 1.08586×10⁻³ (2ρ_w), floor 2.516092×10⁻⁴, carrier shift 0.1 SD, M = 467, N = 30, 16 calendar years; streams 120 (uniform) and 121 (carrier).
+- **Period arm.** Stream 6861, carrier egg 0, uniform multiple 2.0, M = 414. The verdict records year 2011 as cap-excluded: it holds 43 of the 414 events, a share of 0.104, over the 10% cap.
+
+  | arm | half | replicates | passing | ES_full / floor (least / median / most) | |
+  |---|---|---|---|---|---|
+  | central | uniform (survives) | 200 | 200 survived; 0 triggered, 0 not applicable | 3.73 / 7.16 / 12.47 | passes |
+  | central | carrier (triggers on that egg) | 200 | 200 held | 7.15 / 13.82 / 22.06 | passes |
+  | period | uniform (survives) | 200 | carried by the sign-keeping half in 200; 200 survived | 3.40 / 8.05 / 14.56 | passes |
+  | period | carrier (triggers on that egg) | 200 | carried by the sign-flipping half in 200; 200 triggered; 200 held | 312.3 / 338.5 / 374.9 | passes |
+
+- Every half passes at the first stage (197 or more of 200), so no half runs on to 1,900. Both verdicts record `passed` true.
+
+**Limits.**
+- **Synthetic data only.** The control reads the gate on two synthetic effects, a uniform one at 2ρ_w and a 0.1-SD shift on one egg. It says nothing about the archive, or about effects of other sizes or shapes.
+- **The period carrier half is far above its floor.** Its ES_full/floor runs from 312 to 375, against 7 to 22 in the central arm. This is recorded, not analysed here.
+- **The central verdict is on Atlas's `/hpctmp`.** It is not yet in project storage.
+
+**Decides.** §6.8.6: "**Both arms are counted in two stages:** 200 replicates a half; a half passes at 197 or more and fails at 181 or fewer, and otherwise runs on to 1,900 and passes at 1,805 or more." All four halves pass, and both verdicts exist. §10's row "§6.8.6 gate-validation, either half of either arm (central or period), or either verdict missing | demotes 1, 4, 6, 7, 12" is therefore not met. Outcomes 1, 4 and 6 are already demoted by §6.8.2's Phase-5 arm (amendment 2026-12-18, second entry); Outcomes 7 and 12 are not demoted by this control.
+
+## 2026-12-20 — §10's Test B trigger on §7.6's six directional cells at lock-in: no cell fires; in every cell both maxT and Bonferroni reject the read level in all 200 replicates
+
+**Status of analysis at time of measurement:** after R′ (`b38e5a44`, amendment 2026-12-18, first entry) and the header commit recording it (`2acecc6a`), before K. No main-set file has been requested. Synthetic data only: no archive file is read.
+
+**Why.** §10's Test B trigger is read on each §9 injection, including "each directional cell of §7.6's verification" (amendment 2026-11-14, third entry). The owner decided on 2026-11-29 that the cells are re-run at lock-in and write a verdict the gate reads. This is that run, at c = 0.5 and M = 467.
+
+**What ran.**
+- **Code.** The clone `~/gcpsig-cells` on Vanda at `2acecc6a`, made by `~/s1_lockin_inputs/setup_reading_cells.sh` as the period reading's was (2026-12-20, second entry). The job file `scripts/hpc/lockin/study1_directional_cells_trigger.pbs` has one working-copy edit: `PRECOMMIT_SHA` is set to R′ `b38e5a44`. Its header is Atlas's (`-P gcp_gdelt_probe -q parallel`, 12 cores, 32 GB, 24 h).
+- **Run.** `1787329[0–5]`, one subjob a cell, on IN-* nodes of Vanda's free queue (charge 0), 1 worker each, about 1.8 GB each, all exit 0. Started 2026-12-19 from 21:53. The queue comes from the run's working notes (not in the repository), since PBS's job history has expired; IN-* are free-pool nodes.
+
+  | subjob | cell | wall |
+  |---|---|---|
+  | 0 | mean-z-matched | 1 h 9 min |
+  | 1 | netvar-matched | 1 h 7 min |
+  | 2 | push 0.1 | 1 h 22 min |
+  | 3 | push 0.3 | 1 h 9 min |
+  | 4 | push 0.5 | 1 h 22 min |
+  | 5 | push 1.0 | 1 h 8 min |
+
+  The working notes say subjob 5 was requeued once. Its log shows one run only, starting 21:53:21.
+- **Compose.** `1789923`, GN-A40-074, 1 core, 2026-12-20 06:33:19–06:33:30, exit 0. GN-A40-074 is a charged node, and the working notes say the compose was sent to `-q auto`. They also say that two earlier composes chained to the run, `1787581` and `1789913`, were deleted; no log of either exists to check this against.
+- **Cost.** About 7.3 core-hours on the free queue; the compose under 0.01.
+- **Output.** `~/s1_directional_cells/directional_cells_trigger.json`, sha256 `b9bb6f91aff14f7a3a1af5cfc2f769609be1e4260b361279e83ab6f019207b38`, at `2acecc6a`, import manifest clean (38 files). Per-cell records beside it (`push_*.jsonl`). Nothing is copied into a repository path.
+
+**Result.**
+- **Geometry.** Stream 7601, 467 event and 4,670 baseline windows, N = 30, 200 replicates a cell, c = 0.5, B = 10,000, McNemar level 0.05. The cells are generator (i)'s consistent push.
+
+  | cell | push (σ per egg) | level read | maxT rejects | Bonferroni rejects | discordant (B only / maxT only) | McNemar p | fires |
+  |---|---|---|---|---|---|---|---|
+  | mean-z-matched | 0.0020327 | 1 | 200 | 200 | 0 / 0 | 1.0 | no |
+  | netvar-matched | 0.0229092 | 1 | 200 | 200 | 0 / 0 | 1.0 | no |
+  | push 0.1 | 0.1 | 3 | 200 | 200 | 0 / 0 | 1.0 | no |
+  | push 0.3 | 0.3 | 5 | 200 | 200 | 0 / 0 | 1.0 | no |
+  | push 0.5 | 0.5 | 5 | 200 | 200 | 0 / 0 | 1.0 | no |
+  | push 1.0 | 1.0 | 5 | 200 | 200 | 0 / 0 | 1.0 | no |
+
+- No replicate has a non-positive level total, so every cell reads all 200. `any_fired` is false.
+
+**Limits.**
+- **Synthetic data only.** Nothing here is a statement about the archive.
+- **Saturated cells.** In every cell both procedures reject in every replicate, so there are no discordant replicates for McNemar's test to read. The trigger cannot fire on a cell where both reject everywhere. This is recorded, not analysed.
+- **Half of the trigger.** The trigger is also read on generator (ii)'s bracket curve, which is in the event-set verdict (2026-12-16). That reading is not part of this verdict and is not made here.
+
+**Decides.** §10: "If any injection fires, K registers Bonferroni as Test B's family-wise control." No directional cell fires. K's writer composes `test_b_family_wise` from these readings and the curve's. The lock-in gate blocks lock-in on a missing or failing cells verdict; §10 names no demotion for it (the runner's docstring). The verdict is present; whether the gate's audit accepts it is read at K.
+
+## 2026-12-20 (second entry) — §6.8.7's period reading at lock-in: Test A's decision p rejects in 0.764 of replicates at ρ\* and 0.974 at ρ_w on the window placement, and in 0.233 at ξ₀ on the field placement
+
+**Status of analysis at time of measurement:** after R′ (`b38e5a44`, amendment 2026-12-18, first entry) and the header commit recording it (`2acecc6a`), before K. No main-set file has been requested. Synthetic data only: no archive file is read.
+
+**Why.** §6.8.7: "The replication also reports, gating nothing, the power of Test A's decision p (§5.3: twice the smaller of the central rule's p and the period rule's pair, at most 1) at ξ₀, ρ\* and ρ_w on the window placement the central curve uses, and at ξ₀ on a field placement". This is that reading, at the locked c, ρ\* and period floors.
+
+**What ran.**
+- **First attempt, on Atlas: failed before reading anything.** Plan `1061168`, project `gcp_gdelt_probe`, 1 core, cnode-33-43-49. Submitted 2026-12-18 13:06:21; ran 2026-12-19 15:08:17 for 22 s; exit 1. `ModuleNotFoundError: No module named 'requests'`, through `study1_period_reading.py:104` → `period_floors.py:97` → `phase1_run.py:225` → `download.py:46`. Atlas's environment had no `requests`. No record was written.
+- **Code, on Vanda.** The clone `~/gcpsig-reading` at `2acecc6a`, made by `~/s1_lockin_inputs/setup_reading_cells.sh`. The script clones the repository, detaches at `2acecc6a`, sets `PRECOMMIT_SHA` to R′ `b38e5a44` in `scripts/hpc/lockin/study1_period_reading.pbs` (the one working-copy edit), builds the environment with `uv sync --frozen`, checks that `src/` equals R′'s and checks that `requests` imports. The job file's header is Atlas's (`-P gcp_gdelt_probe -q serial`, 1 core, 4 GB, 24 h). On Vanda the jobs ran on the free queue (charge 0) with `CAL_VENV=~/gcpsig-reading/.venv` (in every log's command line). The queue comes from the run's working notes (not in the repository), since PBS's job history has expired; the nodes, IN-* and CN-158, CN-159 and CN-161, are free-pool nodes.
+- **Jobs.**
+  - Plan `1787328`, IN-002, 2026-12-19 21:53:00–21:53:43. `plan.json` sha256 `9e56229ff530c7fe4c617bf873b37f380c694178c22ef2322fc23077deddfb62`.
+  - Pilots `1787336[0,800,1600,2400]` and `1787337[1,801,1601,2401]`: 5.2–6.0 min and 0.92–1.02 GB each.
+  - Full run `1787338[0–3199]`, 2026-12-19 22:00:41 to 2026-12-20 11:36:39. The eight pilot tasks were recorded already. 314.5 h of wall in all, 0.97 GiB at most.
+  - **Task 2115 failed**, on IN-006 at 08:06:33, in about 10 s, exit 1: "refused: Expecting value: line 1 column 1 (char 0)". Its cause was not diagnosed.
+  - Compose `1789914`, IN-001, 11:37:19: refused, "1 tasks still due, from task 2115". `window_rho_w` held 799 records.
+  - Rerun `1791785[2115–2116]`: task 2115 recorded, 13:28–13:34 (5 min 56 s); task 2116 was recorded already.
+  - Compose `1791786`, IN-002, 2026-12-20 13:34:43–13:35:40, exit 0, nothing due.
+- **Cost.** About 315 core-hours, at 1 core a task, on the free queue. The Atlas plan used 22 s.
+- **Output.** `~/s1_period_reading/period_reading.json`, sha256 `07955330cda10b1a62d67ec20b6bf62dcf594789552a7ec7a4c345601fd24b0d`, at `2acecc6a`, import manifest clean (94 files). Nothing is copied into a repository path.
+
+**Result.**
+- **Geometry.** Window arm stream 6871, field arm stream 6872, 800 replicates a point, M = 467, of which the period rule reads 414. The verdict carries no pass flag; it reports.
+
+  | point | ρ | Test A's decision p < 0.05 | 95% Wilson | central rule alone | period pair alone | carried by central / period |
+  |---|---|---|---|---|---|---|
+  | window, ξ₀ | 4.26×10⁻⁵ | 37 (0.0463) | [0.034, 0.063] | 40 (0.050) | 38 | 470 / 330 |
+  | window, ρ\* | 4.111×10⁻⁴ | 611 (0.7638) | [0.733, 0.792] | 684 (0.855) | 66 | 778 / 22 |
+  | window, ρ_w | 5.429×10⁻⁴ | 779 (0.9738) | [0.960, 0.983] | 794 (0.9925) | 87 | 798 / 2 |
+  | field, ξ₀ | 4.26×10⁻⁵ | 186 (0.2325) | [0.205, 0.263] | 48 (0.060) | 252 (0.315) | 178 / 622 |
+
+  "Carried by" counts, of 800, which rule's p entered Test A's decision p.
+- **Beside it.** On the window placement at ρ\*, the central rule alone rejects in 684 of 800 (0.855, Wilson [0.829, 0.878]). ρ\* is the 0.80 crossing of the event-set curve, interpolated between its grid points at 2.751×10⁻⁴ (0.4375) and 4.977×10⁻⁴ (0.9725). The event-set verdict's threshold run at ρ\* read 0.895 over 200 replicates [0.845, 0.930] (2026-12-16).
+
+**Limits.**
+- **Synthetic data only.** These are powers on synthetic sets. None is a statement about the archive.
+- **Task 2115's refusal is not explained.** The message is Python's JSON error for an empty input; the log does not say which file the task read. Its rerun recorded normally, and the composed verdict holds every task once.
+- **The reading gates nothing.** Nothing in it is compared with a cut.
+
+**Decides.** Nothing at lock-in. §6.8.7: "The reading writes a verdict of its own; the event-set verdict is unchanged." The lock-in gate (`gcpsig.controls.runners.aggregator`) reads it as a warning only. Its powers are reported.

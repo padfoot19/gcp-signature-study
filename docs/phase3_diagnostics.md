@@ -3135,3 +3135,84 @@ A half-tile model tried first (each tile as two 450 s halves) saw only 8 shared 
 - **The real cleaned archive's files** were not read. Their row groups, day sizes and gaps differ from the probe's one file of seven full days.
 - **One machine was timed.** Vanda's nodes were not, and the build is I/O as well as CPU.
 - **The place step's own cost** is priced from 2026-12-06's windows, not measured: a placement matches its group's events twice, redraws an event with no baseline and matches the whole group again, and a merged group is placed again. The pilot (`PILOT=2`) times it before the full submission.
+
+## 2026-12-18 — §9.2's period floors at lock-in: both points pass on their first run of 400, with no refinement; the sign-keeping floor is 6.110×10⁻⁶ and the sign-flipping floor 1.029×10⁻⁵
+
+**Status of analysis at time of measurement:** after R′ (`b38e5a44`, amendment 2026-12-18, first entry) and the header commit recording it (`2acecc6a`), before K. No main-set file has been requested. Synthetic sets only, on the main-set events the period rule reads; the plan reads the event-set verdict and the registry snapshot, and no archive file.
+
+**Why.** §9.2: "Whatever c §9 locks, the floors are measured at lock, at the locked c and N_cal (30 eggs, §6.8.7), before a main-set file is read, and K registers what that run measures". §9 locked c = 0.5 (2026-12-16). This is that run.
+
+**What ran.**
+- **Code.** The clone `~/gcpsig-floors` on Vanda at `2acecc6a`, whose `src/` and driver equal R′'s. The job file `scripts/hpc/lockin/study1_period_floors.pbs` has three working-copy edits:
+  - `PRECOMMIT_SHA` is set to R′ `b38e5a44`;
+  - the log name uses `${RUN_NAME:-…}`;
+  - the run step passes `--name "$RUN_NAME"` when `RUN_NAME` is set, and `--index $PBS_ARRAY_INDEX` otherwise. The edit's comment reads: "Working-copy edit 2026-12-18 (after R): RUN_NAME names the run, so a subjob that starts after another run finished cannot read a shifted index."
+
+  The header asks for project `CFP05-SF-180`, 36 cores, 160 GB and 48 h. The recipe runs plan and compose at 1 core.
+- **Plan.** `1776852`, GN-A40-074, 2026-12-18 13:03:33–13:04:26. c = 0.5, N = 30, 414 events read. 53 events are left: 52 whose tiles are read once by another event, and event 223 with fewer than five weeks. `plan.json` sha256 `e944941159a8dba970f2847a71ddbab711b66b701f4c55659f9961fab9308819`.
+- **Search.** Seven multiples an injection, log-spaced from half to twice the provisional point, 200 sets each. All 14 runs exit 0, each "0 recorded, 200 to draw", at 36 cores.
+
+  | job | run | wall |
+  |---|---|---|
+  | `1776853[0]` | spread −3 | 36 min |
+  | `1776853[1]` | spread −2 | 38 min |
+  | `1777224[2]` | spread +1 | 49 min |
+  | `1777224[3]` | spread +2 | 37 min |
+  | `1777224[4]` | spread +3 | 39 min |
+  | `1777224[5]` | push −3 | 49 min |
+  | `1777224[6]` | push −2 | 48 min |
+  | `1777224[7]` | push −1 | 48 min |
+  | `1777224[8]` | push +1 | 49 min |
+  | `1777224[9]` | push +3 | 51 min |
+  | `1779214` | spread −1 (by name) | 36 min |
+  | `1779215` | spread +0 (by name) | 36 min |
+  | `1779216` | push +0 (by name) | 49 min |
+  | `1779217` | push +2 (by name) | 48 min |
+
+  Subjobs `1777224[10–13]` were refused in about 5 s each, exit 1: "--index N is outside the 9/7 runs due". The four runs they would have reached were submitted by name (the third edit). Each of the 14 runs ran once.
+- **Finals.** 400 fresh sets at each point: `1779506` (spread), 1 h 12 min; `1779507` (push), 1 h 28 min. Both exit 0.
+- **Compose.** `1780060`, GN-A40-074, 2026-12-18 22:20:02–22:20:16, exit 0. Nothing was left due.
+- **Peak memory.** 1.96 GB a process at most.
+- **Cost.** About 464 core-hours, charged to `CFP05-SF-180`, at 36 cores a job: 367 for the search and 96 for the finals. The refused subjobs, the plan and the compose are under a core-hour together.
+- **Outputs.** At `2acecc6a`, import manifest clean (86 files). Nothing is copied into a repository path.
+  - `~/s1_period_floors/period_floors.json`, sha256 `688e63f5de0a0abe05b32c61068e19c547ba90e4524bfb8e98265dfc67e80a22`.
+  - `~/s1_period_floors/final_spread_+0.jsonl`, sha256 `2e0698e53c86b3b484e6a0bbc699544f7a22db89765be9e0573c4e58302b0e29`.
+  - `~/s1_period_floors/final_push_+0.jsonl`, sha256 `86e533e5ba091371a9554b9b0aaf5432627f1092e977c56d0c4f1e41bbee4790`.
+
+**Result.**
+- **Geometry.** c = 0.5, N = 30, L = 5, τ_s = 3 s, B = 10,000, α = 0.05, target 0.80, seed 20260506, stream 9201, polynomial features (digest `67d2b0fe…`). Provisional points: spread 0.708, push 0.493.
+- **The search curves** (sets of 200 in which the period rule's pair rejects at 0.05).
+
+  | spread multiple | rejections | push multiple | rejections |
+  |---|---|---|---|
+  | 0.354 | 38 | 0.2465 | 41 |
+  | 0.446 | 71 | 0.3106 | 57 |
+  | 0.562 | 91 | 0.3913 | 96 |
+  | 0.708 | 150 | 0.493 | 133 |
+  | 0.892 | 190 | 0.6211 | 173 |
+  | 1.124 | 198 | 0.7826 | 193 |
+  | 1.416 | 200 | 0.986 | 200 |
+
+- **The points.**
+
+  | injection | point | rejections of 400 | 95% Wilson | median rule | |
+  |---|---|---|---|---|---|
+  | spread | 0.7501 | 311 (0.7775) | [0.734, 0.816] | met | passes |
+  | push | 0.5762 | 329 (0.8225) | [0.782, 0.857] | met | passes |
+
+  Neither point was refined and neither grid was extended. The verdict records no failure reason.
+- **The floors.**
+
+  | floor | value | relative SE | provisional |
+  |---|---|---|---|
+  | sign-keeping half (on the spread) | 6.110×10⁻⁶ | 0.047 | 4.528×10⁻⁶ |
+  | Test C's period AUC (on the spread) | 0.5268 | 0.003 | 0.5241 |
+  | Phase 5's period block statistic (on the spread) | 1.666×10⁻³ | 0.034 | 1.437×10⁻³ |
+  | sign-flipping half (on the push) | 1.029×10⁻⁵ | 0.042 | 7.403×10⁻⁶ |
+
+**Limits.**
+- **Synthetic sets only.** The floors are Monte Carlo medians on synthetic sets at the period rule's geometry. None is a statement about the archive.
+- **The provisional values were measured on the 465-event calendar** (§9.2). This run reads the 414 events the period rule reads of the event set's 467.
+- **The by-name resubmission was a working-copy edit.** It changes which run a job draws, not what a run computes. Each run's records name their run.
+
+**Decides.** §9.2: "A point passes if 0.80 lies in the 95% Wilson interval of the pair's rate over its 400 sets and each median meets §6.8's median rule." Both points pass on their first run, so no refinement is owed, and §9.2's "If the refinement fails, lock-in is refused under §10 until an amendment resolves it" does not arise. K registers the four floors above.
