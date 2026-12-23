@@ -177,7 +177,7 @@ def test_more_chunks_than_tasks_launches_only_chunks_with_work(tmp_path: Path) -
     proc = _run(tmp_path, "4 8", nodes=5)
     assert proc.returncode == 0, proc.stdout + proc.stderr
     calls = (tmp_path / "shim_calls.txt").read_text().split()
-    assert calls == ["0", "1"]
+    assert sorted(calls) == ["0", "1"]  # the chunks start together, in no fixed order
 
 
 @pytest.mark.parametrize("pack", ["", "   \n", "1 2 2", "1 x 3", "1 -2"])

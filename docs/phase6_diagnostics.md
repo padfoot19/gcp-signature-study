@@ -6893,7 +6893,7 @@ Neither is a re-cut. Any change to a cut or a region would be a separate, dated 
 
 **Result.**
 - **Central arm.** ρ = 1.08586×10⁻³ (2ρ_w), floor 2.516092×10⁻⁴, carrier shift 0.1 SD, M = 467, N = 30, 16 calendar years; streams 120 (uniform) and 121 (carrier).
-- **Period arm.** Stream 6861, carrier egg 0, uniform multiple 2.0, M = 414. The verdict records year 2011 as cap-excluded: it holds 43 of the 414 events, a share of 0.104, over the 10% cap.
+- **Period arm.** On the arm's own random stream (`genuineness_validation_period.STREAM`), carrier egg 0, uniform multiple 2.0, M = 414. The verdict records year 2011 as cap-excluded: it holds 43 of the 414 events, a share of 0.104, over the 10% cap.
 
   | arm | half | replicates | passing | ES_full / floor (least / median / most) | |
   |---|---|---|---|---|---|
@@ -6977,7 +6977,7 @@ Neither is a re-cut. Any change to a cut or a region would be a separate, dated 
 - **Output.** `~/s1_period_reading/period_reading.json`, sha256 `07955330cda10b1a62d67ec20b6bf62dcf594789552a7ec7a4c345601fd24b0d`, at `2acecc6a`, import manifest clean (94 files). Nothing is copied into a repository path.
 
 **Result.**
-- **Geometry.** Window arm stream 6871, field arm stream 6872, 800 replicates a point, M = 467, of which the period rule reads 414. The verdict carries no pass flag; it reports.
+- **Geometry.** Each arm on its own random stream (`_ARM_PERIOD_READING_WINDOW` and `_ARM_PERIOD_READING_FIELD` in `event_set_calibration`), 800 replicates a point, M = 467, of which the period rule reads 414. The verdict carries no pass flag; it reports.
 
   | point | ρ | Test A's decision p < 0.05 | 95% Wilson | central rule alone | period pair alone | carried by central / period |
   |---|---|---|---|---|---|---|
