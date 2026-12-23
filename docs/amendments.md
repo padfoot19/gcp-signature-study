@@ -15855,6 +15855,8 @@ The other measurements below that read the period rule are re-run where the lock
 
 **Status:** post-registration. Filed on OSF as an update to the registration, with R′'s diff from R and the failure, before anything runs at R′. Decided by the protocol owner on 2026-12-18.
 
+> **Correction (2026-12-23).** The update filed on OSF on 2026-12-18 did not carry R′'s diff from R: an OSF update can attach only files the registration already holds. It carried the reason, R′'s hash and the three amended texts verbatim, and a line naming R′ was added to the registration's summary. The hash fixes the content of every file at R′, the diff included.
+
 ## 2026-12-18 (second entry) — §10: `§6.8.2.phase5` failed at lock-in, and Outcomes 1, 4, 6 and 8 leave the confirmatory set, and Phase 5 is demoted
 
 **Status of analysis at time of amendment:** after the registration commit R′ (`b38e5a44`, amendment 2026-12-18, first entry) and the header commit recording it (`2acecc6a`), before K. No main-set file has been requested. §6.8.2's lock-in verdict is composed at `2acecc6a` from its 200 placements (`shuffled_event.json`, sha256 `a0db93e1d892eaa50952ef6c778dff72af17f13deabca8c6e6aa0580ee817599`). The lock-in gate has not yet run: it runs at K on the verdict files the calibration lock record pins.
@@ -16033,3 +16035,32 @@ The other measurements below that read the period rule are re-run where the lock
 **In the same commit:** the dated note in `docs/alternatives_diagnostics.md` 2026-12-21. The reading copy of `amendments.md` is refreshed and md5-checked.
 
 **Status:** post-registration. Documents only: no file outside the documents directory changes, so no registration commit is made. Nothing is filed on OSF now. The OSF update for R″ quotes §9.4's and the Lock-in clause's amended texts, which this entry does not change, and this entry is in the repository that K's filing names. Decided by the protocol owner on 2026-12-21.
+
+## 2026-12-22 — §9.4's redrawn battery: its comparison with the first run counts as expected a power plan that lacks only §6.9.3's category cells, which the amended rule does not owe
+
+**Status of analysis at time of amendment:** after R″ (`b124f83e`, amendment 2026-12-21, first entry) and the header commit recording it (`367d4a22`), before K. No main-set file has been requested.
+- **§9.4's redrawn battery** (`~/s1_battery_rpp` on Vanda, amendment 2026-12-21, second entry) had finished round 9 and was running round 10, power at the provisional minimums. Every file compared so far, 1,135, equalled the first run's.
+- **Found by:** a check by hand of round 10's first files against the first run's, 2026-12-22, 15:12.
+- **Decided:** by the owner on 2026-12-22.
+- **What it moves.** No protocol text. One kind of file in the comparison the second 2026-12-21 entry describes.
+
+**What the unamended protocol would have produced:** the same records and the same verdict. The comparison decides nothing a replicate draws. Under the second 2026-12-21 entry as written, the run would have stopped after round 10 on the two plans below, until the owner decided how to go on.
+
+**Sections affected:**
+- `pre_registration.md`: no text changes.
+- `docs/amendments.md` 2026-12-21 (second entry): its sentence "Any difference beyond floating-point rounding stops the run" is read with the exception below. The entry is left as committed.
+- **No cascade into `proposal_v2.tex`:** no protocol text changes.
+- `proposal_study2.tex` is not affected; this is Study 1.
+
+**The exception.** From round 10 on, a power plan (`plan_NN.json`) is counted as expected if it is the first run's with some of §6.9.3's category cells removed, from both its cell list and its replicate counts, in the same order, and every other field is equal. Each such file is listed in the round's comparison report and reported with the verdict. Any other difference beyond floating-point rounding still stops the run.
+
+**Why.**
+- **The two files differ because of the amended rule, not because a draw differs.** Under amendment 2026-12-21 (first entry), §6.9.3 is demoted at step 0, so the redrawn run owes it no power cell. The first run's central plans at the provisional minimums, `plan_00.json` and `plan_01.json`, were drawn at `2acecc6a`, before the amended rule existed, and list §6.9.3's three category cells. The redrawn plans list the other six cells, in the same order, with every other field equal. The first run's null plans, drawn after R″, already had no category cells.
+- **Each replicate's seed is fixed by the lock plan,** so leaving out cells changes no other cell's draws. The records the two plans lead to are compared as before.
+
+**Chosen over:** letting the run stop after round 10 and restarting it by hand. The result would be the same, after a wait for the restart.
+
+**Measurements affected:**
+- `docs/alternatives_diagnostics.md` 2026-12-23 — **basis**. It reports the two files, this exception and the whole comparison.
+
+**Status:** post-registration, before K. Documents only: no file outside the documents directory changes. The comparison script is a cluster file, outside the repository; its versions are listed with their SHA-256s in `docs/alternatives_diagnostics.md` 2026-12-23. Decided by the protocol owner on 2026-12-22.
