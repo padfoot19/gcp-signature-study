@@ -16137,3 +16137,68 @@ No code changes, so no other recorded number is disturbed.
 **What still reads as open.** Comments in `gcpsig.eventset.epochs`, `gcpsig.controls.era_freeze`, `gcpsig.controls.phase4_arms` and `gcpsig.acquisition.clean` call these points open for the owner, and Phase 1's verdict will list the third as open among its disclosures. The Lock-in clause holds the code still until K, so they stay as they are, and this entry is the answer to each.
 
 **Status:** post-registration, before K. Documents only: no file outside the documents directory changes. Decided by the protocol owner on 2026-12-23.
+
+## 2026-12-23 (second entry) — §10: §6.9.1 is demoted to exploratory at lock-in, because its power cell for PEAR_portable has too few events
+
+**Status of analysis at time of amendment:** at K (`c88065addba1dabce9bbd9ee3eadc9d1bf48ab0a`), before any main-set analysis. No main-set file has been requested. The lock-in gate ran on 2026-12-23 on the 16 verdict files the calibration lock record pins (lock record sha256 `aa681980ee79b7df77f4664249f196b923bb78afbe3ea6c63c12215877f21e74`), tied to the registration commit in force, R″ `b124f83e2e2b4f28ab9375677052d14aa4d9d568`. It permitted lock-in with this demotion.
+- **Found by:** the lock-in gate (`aggregate_verdicts`), as the K step recorded it in `lock_in_demotions.json` (sha256 `2814ca4a9a0f6a4e8a54d3a458d695b0a729f6f0c43396bb17d6c6c049f3d78a`), from §9.4's battery verdict (`battery.json`, sha256 `010eca219980aa5694097310ee1de8c020ff853e96c35534ce37ad11bf1d6432`). The measurement is `docs/alternatives_diagnostics.md` 2026-12-23.
+- **Decided:** by §9.4's paragraph "Provisional-constant verification", as amended 2026-12-21 (first entry), and §10's bullet for a primary battery test that fails its §9.4 power target, as registered. This entry records the demotion, as §10 requires.
+
+**Sections affected:**
+- `pre_registration.md` §9.4, §7.7 and §10: §9.4 and §10 are applied as written, and §7.7's rules run without the test, as §10 provides; no text of any of them changes.
+- **No cascade into `proposal_v2.tex`:** the registered rule is applied and no protocol text changes.
+- `proposal_study2.tex` is not affected; this is Study 1.
+
+**What the unamended protocol would have produced:** the same demotion: the rule is the registered protocol, and this entry changes nothing in it.
+
+**The demotion.**
+- **Demoted test:** §6.9.1, device family, by the gate's key `§9.4 battery (lock-in).§6.9.1`.
+- **What failed:**
+  - **At the provisional minimums** (4 eggs per family per event, 30 events per family) it misses 80% power on the sign-flipping half. Its three cells read consistent in 1, 2 and 2 of 400 replicates there.
+  - **At the first raised step** (5 eggs, 40 events) the PEAR_portable family has 4 events, so the test is demoted there, as amendment 2026-12-21 sets.
+- **What did not fail:** the central window and the sign-keeping half, where every cell reads consistent in 391 to 400 of 400 replicates at the provisional minimums.
+- **What it means:** §6.9.1 is reported descriptively and left out of §7.7's attribution rules.
+  - **Rule 3, the "concentration" route to Outcome 7, needs §6.9.1 consistent, so it cannot be met.** Outcome 7 stays reachable by its other route, §6.8.6's genuineness gate.
+  - **Rules 1 and 4** run without it, and rule 4 names it beside a retained outcome.
+
+**Reported beside the demotion** (the write-up states each):
+- **A device-family concentration that survives the genuineness gate cannot be named as the hardware signature.** It is described, not attributed.
+- **Why the sign-flipping half reads the family cells near zero is not traced.** The demotion does not depend on it: a test needs 80% on every reading (§9.4), and the raised step demotes it either way.
+
+**Measurements affected:**
+- `docs/alternatives_diagnostics.md` 2026-12-23 — **basis**.
+- `docs/alternatives_diagnostics.md` 2026-12-21 — **unaffected**: a demotion changes no construction, and that entry reads the first run's records.
+
+**Status:** post-registration. §9.4 and §10 applied as registered; read by the protocol owner before it was committed.
+
+## 2026-12-23 (third entry) — §10: §6.9.3 is demoted to exploratory at lock-in, because its power cell for broadcast-synchronous events has too few events; its raters' agreement is also below 0.6
+
+**Status of analysis at time of amendment:** as in the second entry of this date: at K, before any main-set analysis, with the same lock record, registration commit and demotions file.
+- **Found by:** the lock-in gate (`aggregate_verdicts`), from §9.4's battery verdict (`battery.json`, sha256 `010eca219980aa5694097310ee1de8c020ff853e96c35534ce37ad11bf1d6432`). The measurement is `docs/alternatives_diagnostics.md` 2026-12-23.
+- **Decided:** by §9.4's paragraph "Provisional-constant verification", as amended 2026-12-21 (first entry), and §10's bullet for a primary battery test that fails its §9.4 power target, as registered. §10's bullet on §6.9.3's inter-rater κ would demote it too. This entry records the demotion, as both bullets require.
+
+**Sections affected:**
+- `pre_registration.md` §9.4, §7.7 and §10: §9.4 and §10 are applied as written, and §7.7's rules run without the test, as §10 provides; no text of any of them changes.
+- **No cascade into `proposal_v2.tex`:** the registered rule is applied and no protocol text changes.
+- `proposal_study2.tex` is not affected; this is Study 1.
+
+**What the unamended protocol would have produced:** the same demotion: the rule is the registered protocol, and this entry changes nothing in it.
+
+**The demotion.**
+- **Demoted test:** §6.9.3, event category, by the gate's key `§9.4 battery (lock-in).§6.9.3`.
+- **What failed, each enough alone:**
+  - **Too few events.** The broadcast_synchronous category has 13 of the main set's 467 events, under the provisional minimum of 30. The test is demoted at that step, before its power is read.
+  - **Agreement between the raters.** The final κ is 175/339 = 0.516 after the one recode §9.4 allows, below 0.6. The gate's reason names the first ground only, because the battery reads κ only for a test its power has not already demoted.
+- **What it means:** §6.9.3 is reported descriptively and left out of §7.7's attribution rules.
+  - **Rule 2, Outcome 9 (sociological-electromagnetic coupling), needs §6.9.2 and §6.9.3 both consistent, so it cannot be met.** §10's κ bullet sends such a result to §7.5. The gate's record lists Outcome 9 as reachable because no failed control demotes it; the battery's rules are what close it.
+  - **Rules 1 and 4** run without it, and rule 4 names it beside a retained outcome.
+
+**Reported beside the demotion** (the write-up states each):
+- **An electromagnetic explanation of a signal can be neither named nor ruled out by the battery.** A population-density gradient (§6.9.2) alone is reported under §7.5 as a partial signature.
+
+**Measurements affected:**
+- `docs/alternatives_diagnostics.md` 2026-12-23 — **basis**.
+- `docs/alternatives_diagnostics.md` 2026-12-21 — **unaffected**: a demotion changes no construction, and that entry reads the first run's records.
+- `docs/alternatives_diagnostics.md` 2026-12-10 — **unaffected**: κ is quoted from its record and not changed.
+
+**Status:** post-registration. §9.4 and §10 applied as registered; read by the protocol owner before it was committed.
