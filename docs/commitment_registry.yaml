@@ -3269,18 +3269,30 @@ commitments:
   - id: s1-clean-archive-output-scope
     study: 1
     source: >
-      docs/phase1_acquisition_spec.md §7; pre_registration.md §11 (the gate that reads the
-      cleaned archive)
+      docs/phase1_acquisition_spec.md §7 and docs/pre_registration.md §11 (the Phase 1 data
+      integrity check), both as amended by docs/amendments.md 2026-12-23
     statement: >
-      Whether `clean_archive` is incremental (one year at a time into a shared `out_dir`) or
-      whole-archive (the directory is exactly what this invocation produced). §11's Phase-1
-      integrity gate reads the whole of `data/processed`, so the answer decides what archive
-      the reproduced Stouffer Z is computed over.
-    status: absent
-    symbols: []
-    exercised_by: []
-    wired_into: []
+      A cleaned archive is the output of one cleaning run into a new, empty folder, with
+      nothing else in it. The Phase-1 driver refuses a folder that holds anything and records
+      every parquet file it wrote by sha256, and the steps that read the archive refuse one
+      whose files are not its record's.
+    status: implemented
+    symbols:
+      - gcpsig.acquisition.phase1_run.clean_span
+      - gcpsig.acquisition.phase1_run.read_clean_record
+    exercised_by:
+      - tests/acquisition/test_phase1_run.py
+      - tests/acquisition/test_phase1_run_driver.py
+    wired_into:
+      - scripts/study1_phase1_run.py
     note: >
+      DECIDED 2026-12-23 by the owner (amendment 2026-12-23): one run, one folder, as the
+      driver has enforced since 2026-11-29. `clean_archive` itself stays per-year
+      incremental and is not a cleaned archive's definition; its docstring, and the
+      disclosure Phase 1's verdict prints, still say open, since src/ is held until K. The
+      older note follows.
+
+
       UNDER-SPECIFIED, disclosed not decided — filed 2026-09-09 (review finding R5, reuse
       lens). Measured: cleaning 2001+2002 and then re-cleaning 2001 alone leaves
       `2002.parquet` readable while `CleanReport.years == [2001]`. Within a year the output
@@ -5046,11 +5058,17 @@ commitments:
       §6.8.1's arms are re-measured under the period rule as it reads a tile once (amendment
       2026-12-09, seventh entry). The re-measurement is made by §6.8.1's run in the lock-in run,
       before any main-set file is read, and adds no run to it.
-    status: absent
-    symbols: []
-    exercised_by: []
-    wired_into: []
+    status: implemented
+    symbols:
+      - gcpsig.controls.runners.null_control_verdict.compose_null_control
+    exercised_by:
+      - tests/controls/runners/test_null_control_verdict.py
+    wired_into:
+      - scripts/study1_pseudorandom_control.py
     note: >
+      RUN AT LOCK-IN AND READ (docs/phase6_diagnostics.md 2026-12-18, fourth entry): both of
+      §6.8.1's arms, at R′, under the rule that a tile is read once. The note below predates
+      the run.
       FILED 2026-12-10 at amendment set D's apply, from the seventh entry's registry field. Absent
       because nothing has run: §6.8.1's run reads the period rule through prepare_period_blocks,
       which makes the read-once pass for every caller (s1-period-rule-tiles-read-once), so the
@@ -6699,7 +6717,8 @@ commitments:
       and never the daily parser, the window builder or the feature builder. The verdict moved
       from era_uniformity (which reaches the calibration anchor through §9.4's harness) to the
       anchor-free era_check, both main-set modules quarantined (§7.8-D3); era_uniformity
-      re-exports the moved names. OPEN for the owner, each built as the recommended reading
+      re-exports the moved names. DECIDED 2026-12-23 as built (amendment 2026-12-23;
+      the code's comments still say open, since src/ is held until K), each
       behind a named constant: the tie rule (eventset.epochs.TIE_RULE), a window's epoch
       (WINDOW_EPOCH_RULE), the event set counted (the planned T = 900 main windows), and the
       single-commit chain (Phase 1's clone, cleaning and reproduction are held to one commit, the
@@ -9469,7 +9488,7 @@ commitments:
       the complete-null replicates' AUCs at the same geometry; each replicate routed with Phase-4
       enrichment present and absent, both reported, Outcome 5's anomalies absent; Test D robust
       and the §6.8.6 gate survived on a rejection.
-    status: implemented_unwired
+    status: implemented
     symbols:
       - gcpsig.controls.runners.generator_routing.arm_specs
       - gcpsig.controls.runners.generator_routing.routing_replicate
@@ -9486,8 +9505,13 @@ commitments:
       - tests/controls/runners/test_generator_routing.py
       - tests/controls/runners/test_generator_routing_driver.py
       - tests/mmd/test_bootstrap.py
-    wired_into: []
+    wired_into:
+      - scripts/study1_generator_routing.py
     note: >
+      RUN AT LOCK-IN AND READ (docs/phase6_diagnostics.md 2026-12-23): 3,400 replicates on
+      Vanda at 2acecc6a, 2026-12-18, routed 2026-12-23 at the zones' values K registers. It
+      gates nothing. The notes below that call it unwired, not submitted or owed are
+      earlier.
       2026-12-08 (round 2 I1, owner's decision (b); amendment 2026-12-08, fifteenth entry):
       `route_replicate` zones Phase 5 through `zone_of_carrying` on `phase5_central_alone`,
       one-sided as the archive run reads it; it read two-sided (§7.1's Phase-5 line) until then. No
@@ -13813,7 +13837,7 @@ commitments:
       sign-keeping half's are. They are made in the lock-in run, before any main-set file is read,
       at about 1,300 core-hours added to it, plus about 2,780 for each null that runs on for this
       half alone.
-    status: implemented_unwired
+    status: implemented
     symbols:
       - gcpsig.controls.runners.battery_lockin.PERIOD_READINGS
       - gcpsig.controls.runners.battery_lockin.READINGS
@@ -13825,8 +13849,12 @@ commitments:
       - tests/controls/runners/test_battery_rederive.py
       - tests/controls/runners/test_registered_writer.py
       - tests/controls/runners/test_lock_k_driver.py
-    wired_into: []
+    wired_into:
+      - scripts/study1_battery_lockin.py
     note: >
+      RUN AT LOCK-IN AND READ (docs/alternatives_diagnostics.md 2026-12-23): the verdict reads
+      the sign-flipping half's sizing, power cells and nulls as a reading of its own. The note
+      below predates the run.
       FILED 2026-12-10 at amendment set D's apply. BUILT at 9dad19f7 (branch s1-d23-background,
       merged f7452722), NOT RUN: the period harness (scripts/study1_period_battery_calibration.py)
       reads each half on its own statistic (its driver's TestEachHalfIsReadOnItsOwnStatistic); the
@@ -13848,11 +13876,19 @@ commitments:
       §6.9.4's per-cell arm is re-sized and its power re-measured on every reading under the
       admission, within (0, 0.08] on the central reading and (0, 0.29/0.99], about 0.2929, on the period reading. It is
       made in the lock-in run, before any main-set file is read, and adds no run to it.
-    status: absent
-    symbols: []
-    exercised_by: []
-    wired_into: []
+    status: implemented
+    symbols:
+      - gcpsig.controls.runners.battery_lockin.decide_lock
+      - gcpsig.controls.runners.battery_lockin.decide
+    exercised_by:
+      - tests/controls/runners/test_battery_lockin.py
+      - tests/controls/runners/test_battery_lockin_driver.py
+    wired_into:
+      - scripts/study1_battery_lockin.py
     note: >
+      RUN AT LOCK-IN AND READ (docs/alternatives_diagnostics.md 2026-12-23): the per-cell
+      arm was sized again under the admission, unreachable within its range on every reading,
+      and its power was read at each range's top. The note below predates the run.
       FILED 2026-12-10 at amendment set D's apply, from the fourth entry's registry field, with the
       fifth entry's ranges. Absent because nothing has run: the harnesses apply the admission and
       the ranges (s1-battery-power-calibration), and the lock-in run makes the re-measurement.
@@ -14696,7 +14732,9 @@ commitments:
       kept, is refused; both priced in the job's header from
       docs/phase4_diagnostics.md 2026-09-26 (third entry): an arm ≈579 core-hours refitted
       (error-list ≤ 982, its second window read priced at the whole per-window cost), ≈553 (≤ 932)
-      reused; both arms ≈1,157-1,561 against ≈1,107-1,485. OPEN READINGS, for the owner: a window
+      reused; both arms ≈1,157-1,561 against ≈1,107-1,485. READINGS DECIDED AS BUILT 2026-12-23
+      (amendment 2026-12-23; the module's comment still says open, since src/ is held
+      until K): a window
       the primary scores and the removal leaves with some complete sub-paths but not all is
       refused (ArmWindowFeatures), where §8's text refuses one left with none and §6.6 scores only
       a window with all; §6.6's row is read at §6.6's own 0.01, not §8's 0.05 (arms_reading_of);

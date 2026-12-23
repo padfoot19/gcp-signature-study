@@ -16064,3 +16064,76 @@ The other measurements below that read the period rule are re-run where the lock
 - `docs/alternatives_diagnostics.md` 2026-12-23 — **basis**. It reports the two files, this exception and the whole comparison.
 
 **Status:** post-registration, before K. Documents only: no file outside the documents directory changes. The comparison script is a cluster file, outside the repository; its versions are listed with their SHA-256s in `docs/alternatives_diagnostics.md` 2026-12-23. Decided by the protocol owner on 2026-12-22.
+
+## 2026-12-23 — §7.8-D2's tied cuts and a window's epoch, §8's Phase-4 arms, and §11's cleaned archive: three readings the text left open are fixed as they were built
+
+**Status of analysis at time of amendment:** after R″ (`b124f83e`, amendment 2026-12-21, first entry) and the header commit recording it (`367d4a22`), before K. No main-set file has been requested, so the era check's epochs have not been cut and no §8 arm has run. The lock-in runs are done. None of them reads the first two, and the tuning set's archive they read was cleaned as the third requires.
+- **Found by:** going through every point the registry and the code still marked open for the owner, before K, 2026-12-23. These three were the ones left.
+- **Decided:** by the owner on 2026-12-23, each as built.
+- **What it moves.** Text only. The code already reads each point this way, since it was built (2026-12-05 and 2026-12-06 for the first two, 2026-11-29 for the third).
+
+**What the unamended protocol would have produced:** the same numbers, because the code does not change. The text allowed other readings, and two of them could have given other results:
+- **The era check.** Another reading of a tie, of the epoch of a window that crosses a boundary, or of which events count could give other epochs or other events in them, and so another answer to whether the headline run takes the era-augmented match.
+- **§8's Phase-4 arms.** Scoring a window on the sub-paths the removal leaves would give an arm a result where the reading fixed here refuses it. The arms are reported and decide nothing.
+- **The cleaned archive.** No difference. The Phase-1 driver has always refused a folder that holds anything.
+
+**Sections affected:**
+- `pre_registration.md` §7.8 (D2, mitigation (i)): two additions.
+- `pre_registration.md` §8 ("What 'the primary analysis' re-runs"): one paragraph added.
+- `pre_registration.md` §11 (the Phase 1 data integrity check): one sentence added.
+- `pre_registration.md` §6.8.6: one status line brought up to date. No rule changes.
+- `docs/phase1_acquisition_spec.md` §7: one paragraph added.
+- **No cascade into `proposal_v2.tex`:** it says nothing of roster epochs or of how an arm's Phase-4 windows are read, and its sentence on reproducing 7.31 from the cleaned archive stands as written.
+- `proposal_study2.tex` is not affected; this is Study 1.
+
+**Old and new text.** Nothing is removed. Each addition follows the sentence quoted.
+
+1. **§7.8-D2, the cut.** After "It is exact by dynamic programming, a tie goes to the earliest cut, and a day with no file counts nothing." is added:
+
+   > Of tied cuts, the earliest is the one whose first boundary is earliest, then whose second is, and so on, and the freeze records whether the best cut was unique. A window, whether an event's T-window, a pseudo-event or a baseline, belongs to the epoch that holds its first second. *(Amendment 2026-12-23: neither was said.)*
+
+2. **§7.8-D2, the count.** After "Each pseudo-event set has its epoch's registered event count." is added:
+
+   > That count is every planned main-set event whose T = 900 s window starts in the epoch, a window two events register identically counted once (§4.2), whether or not Phase 3 admits the event, as §6.8.2's placement counts them. *(Amendment 2026-12-23: which events it counts was not said.)*
+
+3. **§8, "What 'the primary analysis' re-runs".** After the paragraph on Phase 5's windows is added:
+
+   > Phase 4 reads an arm's windows as §6.6 scores a window. Every window the primary analysis scores, or holds out for the fit, has all its sub-paths complete. If the arm's removal leaves any of them with a sub-path not complete, the arm's Phase-4 run is refused and listed refused. The arm's §6.6 p is read at §6.6's own criterion, p < 0.01. Its Q has no p: it is reported against the 18.42 band, and above the band is read as rejecting. §6.6's own three sensitivity arms are not re-run on these two arms. Phase 3's rule is unchanged: a window or tile refuses its run only when the removal leaves it with no complete sub-path. *(Amendment 2026-12-23: §8 refused a window left with no complete sub-path, and §6.6 scores only one with all of them, so a window left with some had no rule. The other three readings were not stated.)*
+
+4. **§11, the Phase 1 data integrity check.** After "failure to reproduce triggers a Phase 1 hold and an amendment." is added:
+
+   > The cleaned archive is the output of one cleaning run into a new, empty folder, with nothing else in it *(amendment 2026-12-23)*.
+
+   And in `docs/phase1_acquisition_spec.md` §7, after the sentence on the sort order:
+
+   > **One run, one folder** (amendment 2026-12-23). A cleaned archive is the output of a single cleaning run into a new, empty folder. The Phase-1 driver (`gcpsig.acquisition.phase1_run.clean_span`) refuses a folder that holds anything, and its record lists every parquet file it wrote with its SHA-256. The steps that read the archive refuse one whose files are not the ones its record lists. `clean_archive`, the function underneath, writes one year at a time and leaves alone the years it was not given, so a folder filled by calling it more than once is not a cleaned archive in this sense.
+
+5. **§6.8.6, a status line and no reading.** After "`gcpsig.controls.runners.genuineness_validation`, built and not yet run." is added:
+
+   > It ran at lock-in on both window rules and passed (`docs/phase6_diagnostics.md` 2026-12-19; status brought up to date 2026-12-23).
+
+**Why.**
+- **Tied cuts.** With one boundary "the earliest cut" has one meaning. With nine, two equally good cuts can each be earlier in one place. The rule has to pick one before the cut is made.
+- **A window's epoch.** An epoch is a run of whole UTC days, so a window that crosses midnight at a boundary lies in two. Its start is already how the match gives a window its time of day and weekday.
+- **The count.** Each epoch's check is §6.8.2's construction, and §6.8.2 places every planned event: one the archive would not admit is drawn again until it lands where it is admitted. Counting the same events keeps the two alike.
+- **A window left with some sub-paths.** §6.6 keeps such a window out of the primary run because outages that coincide with events then read as enrichment (`docs/phase4_diagnostics.md` 2026-11-27). Scoring it in an arm would bring that fault into the arm.
+- **0.01 and the band.** §8 has each arm re-run "as the headline reads it", and those are the headline's readings.
+- **The three sensitivity arms** place no result in a §7.4 outcome, and the tests that do are the ones §8 re-runs.
+- **One folder.** §11's check reads every file in the folder. A year left from an earlier run would enter it unseen.
+
+**Chosen over:**
+- for a tie, the last boundary earliest first;
+- for a window across a boundary, holding it out, as §4.3 does with an event whose centred window reads two sets;
+- for the count, only the events Phase 3 admits;
+- for a window left with some sub-paths, scoring it on those;
+- for the archive, adding years to an existing folder.
+
+**Measurements affected:**
+- `docs/phase4_diagnostics.md` 2026-11-27 — **basis**. It is the reason §6.6 scores only windows with every sub-path complete.
+- `docs/phase6_diagnostics.md` 2026-12-19 — **unaffected**. Item 5 reports it.
+
+No code changes, so no other recorded number is disturbed.
+
+**What still reads as open.** Comments in `gcpsig.eventset.epochs`, `gcpsig.controls.era_freeze`, `gcpsig.controls.phase4_arms` and `gcpsig.acquisition.clean` call these points open for the owner, and Phase 1's verdict will list the third as open among its disclosures. The Lock-in clause holds the code still until K, so they stay as they are, and this entry is the answer to each.
+
+**Status:** post-registration, before K. Documents only: no file outside the documents directory changes. Decided by the protocol owner on 2026-12-23.

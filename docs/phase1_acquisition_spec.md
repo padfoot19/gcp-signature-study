@@ -292,6 +292,8 @@ This separation matters because GCP analyses use **empirical per-egg variance** 
 
 Indexed (sorted) on `(timestamp, egg_id)` for fast event-window slicing.
 
+**One run, one folder** (amendment 2026-12-23). A cleaned archive is the output of a single cleaning run into a new, empty folder. The Phase-1 driver (`gcpsig.acquisition.phase1_run.clean_span`) refuses a folder that holds anything, and its record lists every parquet file it wrote with its SHA-256. The steps that read the archive refuse one whose files are not the ones its record lists. `clean_archive`, the function underneath, writes one year at a time and leaves alone the years it was not given, so a folder filled by calling it more than once is not a cleaned archive in this sense.
+
 The cleaning module records summary metadata per year in a sidecar file `data/processed/{YYYY}.metadata.json`:
 
 ```json

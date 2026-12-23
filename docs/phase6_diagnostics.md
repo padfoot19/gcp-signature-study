@@ -6995,3 +6995,101 @@ Neither is a re-cut. Any change to a cut or a region would be a separate, dated 
 - **The reading gates nothing.** Nothing in it is compared with a cut.
 
 **Decides.** Nothing at lock-in. §6.8.7: "The reading writes a verdict of its own; the event-set verdict is unchanged." The lock-in gate (`gcpsig.controls.runners.aggregator`) reads it as a warning only. Its powers are reported.
+
+## 2026-12-23 — the generators' routing at the zones, at lock-in: at ρ_w, (ii) reads Outcome 1 in 748 of 800 replicates with Phase-4 enrichment and Outcome 4 in the same 748 without; (iii) reads Outcome 6 in 679 of 900; (v) reads Outcome 8 in 4 of 900
+
+**Status of analysis at time of measurement:** the replicates ran after R′ (`b38e5a44`, amendment 2026-12-18, first entry) and the header commit recording it (`2acecc6a`). They were routed after R″ (`b124f83e`) and before K. No main-set file has been requested. Synthetic data only: no archive file is read.
+
+**Why.** The routings recorded until now count a rejection at α = 0.05 on each test, while §7.4's outcomes are read on §7.1's zones. §7.4 has the generators' routings at the zones measured before lock and reported beside the ones at 0.05. They gate nothing (amendments 2026-11-12, decision 4, and 2026-11-14, third entry).
+
+**What ran.**
+- **Code.** The clone `~/gcpsig-routing` on Vanda at `2acecc6a`. The one working-copy edit sets `PRECOMMIT_SHA` to R′ `b38e5a44` in `scripts/hpc/lockin/study1_generator_routing.pbs`. R″ changed one source file and two test files, and none of the 67 `gcpsig` files the routing's driver imports. No file under `src/`, `scripts/` or `configs/` has changed since R″.
+- **Replicates.** 3,400: 800 of the complete null, 800 of (ii), 900 of (iii) and 900 of (v), at the lock-in seed and geometry. The generators are drawn at c = 0.5 and the null arm at c = 1.
+
+  | arm | magnitude | which is |
+  |---|---|---|
+  | (ii) | ρ = 5.429×10⁻⁴ | ρ_w |
+  | (iii) | s = 1.0157 | the point whose network variance matches (ii)'s at ρ_w |
+  | (v) | ρ = 5.429×10⁻⁴ | ρ_w |
+
+- **Jobs.** On Vanda, 36 cores and 160 GB a pack, 36 replicates at a time.
+
+  | job | step | start–end (+08) |
+  |---|---|---|
+  | `1776854` | check: replicates 0 and 1 equal the control's own | 2026-12-18 13:03:33–13:03:47 |
+  | `1776855` | the first eight replicates | 2026-12-18 13:04:22–13:09:04 |
+  | `1777225[0-9]` | the other replicates, in ten packs of 20 to 59 minutes | 2026-12-18 14:46:45–16:29:43 |
+  | `1818279` | compose | 2026-12-23 15:05:14–15:05:37 |
+
+- **Cost.** About 296 core-hours at the cores requested; 278 of CPU time in the records. The longest replicate took 591 s, and the largest peak was 1.76 GiB.
+- **The zones' values** are the ones K registers, composed from the lock-in verdicts by the writer of `registered.yaml` at `1001db9c`:
+  - Test A's clean-rejection threshold 2.516×10⁻⁴;
+  - Test C's floor 0.5363, its interval by permutation shift;
+  - Phase 5's floor 2.353×10⁻³;
+  - Test B's family-wise p by the max statistic.
+- **Outputs,** in `~/s1_generator_routing/`. Nothing is copied into a repository path.
+  - `routing.json`, sha256 `b5c350cfead3777ea29ecfb4de421a19c5e2f54c308295c1e74998bf2fb33a07`.
+  - `zones.json`, sha256 `0bec0e752c917c6490ecbb14c273c28b8a0225cace08311e7f7d1dea9cc57397`.
+
+**Result: the outcome each replicate reads.** Each replicate is routed twice, with Phase-4 enrichment present and absent, because these replicates have no Phase-4 scan.
+
+| outcome | (ii), n = 800: enriched | not enriched | (iii), n = 900: enriched | not enriched | (v), n = 900: enriched | not enriched |
+|---|---|---|---|---|---|---|
+| 1, strong confirmation | **748** | 0 | 3 | 0 | 0 | 0 |
+| 2, full null | 0 | 0 | 0 | 0 | 0 | **558** |
+| 4, localised to correlation, no enrichment | 0 | **748** | 0 | 3 | 0 | 0 |
+| 6, deviation without coordination | 0 | 0 | **679** | **679** | 0 | 0 |
+| 8, structure invisible to the aggregate | 0 | 0 | 0 | 0 | 0 | 4 |
+| 11, insufficient resolution | 0 | 0 | 0 | 64 | 0 | 330 |
+| 12, directional shift | 0 | 0 | 1 | 1 | 1 | 1 |
+| 13, enrichment without a supervised rejection | 5 | 0 | 11 | 0 | **854** | 0 |
+| §7.5, mixed patterns | 44 | 49 | 202 | 149 | 44 | 6 |
+| undetermined | 3 | 3 | 4 | 4 | 1 | 1 |
+
+- **(ii), the effect Bancel and Nelson describe,** reads Outcome 1 or 4 in 0.935 of replicates, 95% Wilson [0.916, 0.950].
+- **(iii), inflated single-egg variance,** reads Outcome 6 in 0.754 [0.725, 0.781]. It reads Outcome 1 or 4, the relational ones, in 3 of 900.
+- **(v), correlation that cancels in the aggregate,** is not seen at this size. It reads Outcome 8 in 4 of 900, 0.004 [0.002, 0.011], and Outcome 2 or 11 in 888.
+- **§7.5's cell of a clean Phase 5 beside a weak Test A** (amendment 2026-11-12, decision 1) takes 49 of (ii)'s 800 without enrichment. It takes none of (iii)'s or (v)'s.
+- **Most of (iii)'s mixed patterns** come from Phase 5: 128 of them are a clean Test A beside a Phase 5 that gives no verdict.
+- **Undetermined** is a rejection whose §7.6 locus reads as neither a directional shift nor a correlation.
+
+**The zones behind it.**
+
+| test | zone | (ii) | (iii) | (v) |
+|---|---|---|---|---|
+| Test A | clean rejection | 688 | 758 | 1 |
+| | marginal | 107 | 131 | 41 |
+| | indeterminate | 5 | 11 | 144 |
+| | clean null | 0 | 0 | 714 |
+| Test B | clean rejection | 687 | 758 | 0 |
+| | marginal | 109 | 138 | 37 |
+| | indeterminate | 4 | 4 | 146 |
+| | clean null | 0 | 0 | 717 |
+| Test C | clean rejection | 687 | 772 | 7 |
+| | marginal | 97 | 101 | 47 |
+| | indeterminate | 15 | 24 | 133 |
+| | clean null | 1 | 3 | 713 |
+| Phase 5 | relational | 800 | 3 | 4 |
+| | null | 0 | 729 | 697 |
+| | no verdict | 0 | 168 | 199 |
+
+**Beside it, the same replicates at α = 0.05.**
+
+| | (ii) | (iii) | (v) |
+|---|---|---|---|
+| Test A and Phase 5 both reject | 795 | 38 | 5 |
+| Test A alone | 0 | 851 | 37 |
+| Phase 5 alone | 5 | 2 | 39 |
+| neither | 0 | 9 | 819 |
+
+**Checks.**
+- A separate script, reading the raw records without the project's code, gives the same counts at α = 0.05 and the same clean rejections of Test A.
+- At α = 0.05 the counts are those of the controls whose replicates these are: (ii) at ρ_w and (v) at ρ_w in the entry of 2026-12-16 above, and (iii) at s = 1.0157 in the fifth entry of 2026-12-18.
+
+**Limits.**
+- **What is taken as given.** Test D is robust, and the §6.8.6 gate is survived on a rejection. Outcome 5's anomalies are absent. Phase 5 is read by its central joint test alone, and Tests A to C on the central window alone, without the period rule.
+- **One size each.** Each generator is drawn at one magnitude.
+- **Test C's p** is read against the 800 null replicates, not against its own permutations.
+- **Synthetic data only.** None of this is a statement about the archive.
+
+**Decides.** Nothing. It is reported beside the routings at α = 0.05. Outcomes 1, 4, 6 and 8 left the confirmatory set when §6.8.2's Phase-5 arm failed (amendment 2026-12-18, second entry), and this does not bring them back.
