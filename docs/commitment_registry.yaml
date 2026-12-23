@@ -12101,8 +12101,10 @@ commitments:
       calibration commit K, after the registration commit R and before any main-set file is read.
       K differs from R only by registered.yaml and the calibration lock record, a manifest (path,
       SHA-256, commit, size) of every lock-in verdict file. K's hash and the manifest are filed on
-      OSF as an update to the registration, with the verdict files deposited there (amendment
-      2026-11-13, third entry).
+      OSF as an update to the registration (amendment 2026-11-13, third entry), and the verdict
+      files are deposited in a public Zenodo record whose DOI, 10.5281/zenodo.25566880, is added to
+      the registration as a resource (amendment 2026-12-23, fourth entry; until then they were to be
+      deposited on OSF).
     status: implemented
     symbols:
       - gcpsig.controls.runners.lock_record.build_lock_record

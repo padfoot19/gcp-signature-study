@@ -16202,3 +16202,52 @@ No code changes, so no other recorded number is disturbed.
 - `docs/alternatives_diagnostics.md` 2026-12-10 — **unaffected**: κ is quoted from its record and not changed.
 
 **Status:** post-registration. §9.4 and §10 applied as registered; read by the protocol owner before it was committed.
+
+## 2026-12-23 (fourth entry) — the Lock-in clause: the lock-in verdict files are deposited on Zenodo and linked from the registration by DOI, because OSF no longer takes them
+
+**Status of analysis at time of amendment:** after K (`c88065addba1dabce9bbd9ee3eadc9d1bf48ab0a`), before K is filed on OSF. No main-set file has been requested or read.
+- **Found by:** the protocol owner, preparing K's OSF filing on 2026-12-23. The registration has no linked project, and OSF now offers no way to add one.
+- **Decided:** by the owner on 2026-12-23.
+- **What it moves.** Where the verdict files are kept. No value, rule, file of K or step moves.
+
+**Why.** The clause has the verdict files deposited on OSF, and amendment 2026-11-13 (third entry), item 2, says "the OSF project". Neither is possible any more. OSF's help pages, read on 2026-12-23, say:
+- no new project can be created since 2026-11-16, and existing ones become read-only on 2027-02-19;
+- files cannot be added to a registration in an update;
+- files made after registration go in an outside repository that gives a DOI, and the DOI is added to the registration as a resource.
+
+**What the unamended protocol would have produced:** the same analysis. Its deposit step could not have been carried out, so no main-set file could have been read.
+
+**Sections affected:**
+- `pre_registration.md`, the Lock-in clause, under "Before any main-set file is read:": the second bullet.
+- `docs/amendments.md` 2026-11-13 (third entry), item 2: "The files themselves go to the OSF project with K's update" is read as this entry has it. That entry is left as committed.
+- **No cascade into `proposal_v2.tex`:** it names no place for the verdict files.
+- `proposal_study2.tex` is not affected; this is Study 1.
+
+**Old and new text.** The bullet read:
+
+> the verdict files themselves are deposited there, while `results/` stays out of git.
+
+It now reads:
+
+> the verdict files themselves are deposited in a public Zenodo record, DOI `10.5281/zenodo.25566880`, and that DOI is added to the registration on OSF as a resource, while `results/` stays out of git *(amendment 2026-12-23, fourth entry: this read "the verdict files themselves are deposited there", on OSF, which since 2026-11-16 takes no new project)*.
+
+**What stays the same.**
+- **K's hash and the manifest** are still filed on OSF as an update to the registration.
+- **Both come before any main-set file is read:** the update filed, and the Zenodo record public and linked.
+- **The files are still fixed by K.** K's lock record names each verdict file by its SHA-256, so a reader can check every file on Zenodo against K, and a changed file would show.
+- **If a K′ is made,** its verdict files are deposited and linked the same way.
+
+**What the record holds:** 20 files.
+- The 16 verdict files, and K's two files.
+- The gate's demotions (`lock_in_demotions.json`).
+- The battery's records, `ae3915d487c7065c80c0772daa0d83800aff2baf7a4ad651af362e412ccb3aef.json`.
+
+**What it leaves out:** the battery's plan, sha256 `3261812b2c673b8bf2487ce4551727822e717aa09857b82d4109ac920062813a`. It is not a verdict file, so the clause does not ask for it. It contains folder paths that name a personal computing account, and editing it would change its hash. The filing states its hash and that it is available on request. The gate re-derived `battery.json` from the plan and the records together, so repeating that step needs the plan.
+
+**Chosen over:** contacting OSF support about a project. The help pages offer no exception, and any project would be read-only from February 2027.
+
+**Not changed:** the text `scripts/study1_lock_k.py` prints, which says to deposit the files on OSF. It is code of R″, and K is already made.
+
+**Measurements affected:** none. No recorded measurement reads where a file is kept.
+
+**Status:** post-registration. Documents only: no file outside the documents directory changes. Filed on OSF with K's update, which quotes the new text. Decided by the protocol owner on 2026-12-23.

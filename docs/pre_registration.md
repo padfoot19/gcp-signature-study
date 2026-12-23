@@ -28,7 +28,7 @@ Registration comes first because the archive is read only after it (§11). The c
 
 Before any main-set file is read:
 - K's hash and the manifest are filed on OSF as an update to the registration;
-- the verdict files themselves are deposited there, while `results/` stays out of git.
+- the verdict files themselves are deposited in a public Zenodo record, DOI `10.5281/zenodo.25566880`, and that DOI is added to the registration on OSF as a resource, while `results/` stays out of git *(amendment 2026-12-23, fourth entry: this read "the verdict files themselves are deposited there", on OSF, which since 2026-11-16 takes no new project)*.
 
 The first read of the main set's files after K builds a pseudorandom clone of the main set and pushes it through the Phase-4 scan (§6.8 item 5 (a-iv)). The real scan's result is read after it. *(Amendment 2026-11-13, fourth entry.)* §11's check 2 reads the main set's files once the clone is built, and the real-archive Phases 3–5 run only after it passes *(amendment 2026-11-29, eighth entry)*.
 
