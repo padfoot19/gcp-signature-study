@@ -65,6 +65,9 @@ Usage::
         --real --phase1-verdict P1OUT/phase1_reproduction.json --era-verdict ERA/era_check.json
     python scripts/study1_phase5_run.py --processed DIR --registry FILE --out OUT \
         --synthetic-stand-in --registered SCRATCH/registered.yaml
+
+``--workers N`` is the processes the registered functions are called on
+(:mod:`gcpsig.network.many_core`): the record is the same at any N.
 """
 
 from __future__ import annotations
@@ -89,6 +92,7 @@ from gcpsig.controls.era_freeze import (
 from gcpsig.controls.runners._verdict import start_state
 from gcpsig.eventset.index import build_archive_index
 from gcpsig.network import phase5_run as run
+from gcpsig.network.many_core import on_many_cores
 from gcpsig.registered import (
     DEFAULT_REGISTERED_PATH,
     RegisteredValues,
@@ -96,6 +100,7 @@ from gcpsig.registered import (
     load_registered,
 )
 from gcpsig.supervised.phase3.driver import admit_archive_run
+from gcpsig.supervised.phase3.many_core import index_by_year, period_blocks_ahead, phase3_pool
 from gcpsig.supervised.phase3.period import headline_period_blocks
 
 #: The exit of a run the Phase-1 hold or the era check's hold refuses, apart from every other
@@ -195,6 +200,12 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--error-list", type=Path, default=None)
     parser.add_argument("--registered", type=Path, default=DEFAULT_REGISTERED_PATH)
     parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument(
+        "--workers",
+        type=int,
+        default=1,
+        help="processes to call the registered functions on; the record is the same at any",
+    )
     kind = parser.add_mutually_exclusive_group(required=True)
     kind.add_argument("--real", action="store_true", help="the cleaned archive, after K")
     kind.add_argument("--synthetic-stand-in", action="store_true", help="a dry run")
@@ -225,24 +236,34 @@ def main(argv: Sequence[str] | None = None) -> int:
     }
     registry = load_event_registry(args.registry)
     first, last = date.fromisoformat(args.first), date.fromisoformat(args.last)
-    index = build_archive_index(args.processed, first, last)
-    blocks = headline_period_blocks(
-        args.processed, registry, index=index, first_day=first, last_day=last
+    index = (
+        build_archive_index(args.processed, first, last)
+        if args.workers == 1
+        else index_by_year(args.processed, first, last, workers=args.workers)
     )
-    # The era-augmented match, where the era check adopted it: every baseline from its event's
-    # frozen epoch, the exact-set match and the fallback both (§6.7, §10).
-    prepared = run.prepare_phase5(
-        registry,
-        blocks,
-        index=index,
-        first_day=first,
-        last_day=last,
-        config=config,
-        era_epochs=None if era is None else era.epochs,
-    )
-    result = run.run_phase5_on_archive(
-        prepared, config, args.processed, error_list_dir=args.error_list
-    )
+    with phase3_pool(args.workers, index, registry) as pool:
+        blocks = period_blocks_ahead(
+            pool,
+            lambda: headline_period_blocks(
+                args.processed, registry, index=index, first_day=first, last_day=last
+            ),
+        )
+        # The era-augmented match, where the era check adopted it: every baseline from its event's
+        # frozen epoch, the exact-set match and the fallback both (§6.7, §10).
+        prepared = run.prepare_phase5(
+            registry,
+            blocks,
+            index=index,
+            first_day=first,
+            last_day=last,
+            config=config,
+            era_epochs=None if era is None else era.epochs,
+        )
+        with on_many_cores(pool):
+            result = run.run_phase5_on_archive(
+                prepared, config, args.processed, error_list_dir=args.error_list
+            )
+    print(pool.log())
     args.out.mkdir(parents=True, exist_ok=True)
     try:
         body = run.phase5_record(result, prepared)

@@ -74,12 +74,15 @@ Usage::
     python scripts/study1_phase3_run.py record --processed DIR --registry FILE --out OUT \
         --real --phase1-verdict P1OUT/phase1_reproduction.json --era-verdict ERA/era_check.json
 
-each reading ``configs/registered.yaml`` unless ``--registered FILE`` names another.
+each reading ``configs/registered.yaml`` unless ``--registered FILE`` names another. ``prepare`` and
+``record`` take ``--workers N``, the processes the registered functions are called on
+(:mod:`gcpsig.supervised.phase3.many_core`): the files written are the same at any N.
 """
 
 from __future__ import annotations
 
 import argparse
+import contextlib
 import hashlib
 import json
 import sys
@@ -98,6 +101,7 @@ from gcpsig.controls.era_freeze import (
 )
 from gcpsig.controls.runners._verdict import start_state
 from gcpsig.eventset.index import build_archive_index
+from gcpsig.many_core import ManyCore
 from gcpsig.registered import DEFAULT_REGISTERED_PATH, RegisteredValuesError, load_registered
 from gcpsig.supervised.phase3 import record as rec
 from gcpsig.supervised.phase3.driver import (
@@ -107,6 +111,12 @@ from gcpsig.supervised.phase3.driver import (
     run_phase3,
 )
 from gcpsig.supervised.phase3.features import ContrastFeatures
+from gcpsig.supervised.phase3.many_core import (
+    index_by_year,
+    on_many_cores,
+    phase3_pool,
+    prepare_on_many_cores,
+)
 from gcpsig.supervised.phase3.run import (
     HEADLINE_T,
     Phase3Config,
@@ -236,23 +246,34 @@ def _registry_seen(path: Path) -> dict[str, str]:
     return {"path": str(path.resolve()), "sha256": hashlib.sha256(path.read_bytes()).hexdigest()}
 
 
-def _prepare(args: argparse.Namespace, config: Phase3Config) -> tuple[PreparedPhase3, Any]:
+def _prepare(
+    args: argparse.Namespace, config: Phase3Config, held: contextlib.ExitStack[bool | None]
+) -> tuple[PreparedPhase3, ManyCore, Any]:
+    """Prepare the run on ``--workers`` processes, which stay open until ``held`` closes."""
     hold, era, cleaning = _admit(args, config)
     seen = _registry_seen(args.registry)
     registry = load_event_registry(args.registry)
     first, last = date.fromisoformat(args.first), date.fromisoformat(args.last)
-    index = build_archive_index(args.processed, first, last)
-    prepared = prepare_phase3(
-        args.processed,
-        registry,
-        index=index,
-        first_day=first,
-        last_day=last,
-        config=config,
-        error_list_dir=args.error_list,
-        era_epochs=None if era is None else era.epochs,
+    index = (
+        build_archive_index(args.processed, first, last)
+        if args.workers == 1
+        else index_by_year(args.processed, first, last, workers=args.workers)
     )
-    return prepared, (registry, index, first, last, hold, seen, era, cleaning)
+    pool = held.enter_context(phase3_pool(args.workers, index, registry))
+    prepared = prepare_on_many_cores(
+        pool,
+        lambda: prepare_phase3(
+            args.processed,
+            registry,
+            index=index,
+            first_day=first,
+            last_day=last,
+            config=config,
+            error_list_dir=args.error_list,
+            era_epochs=None if era is None else era.epochs,
+        ),
+    )
+    return prepared, pool, (registry, index, first, last, hold, seen, era, cleaning)
 
 
 def _blocks(out: Path, name: str) -> list[dict[str, Any]]:
@@ -316,6 +337,12 @@ def main(argv: list[str] | None = None) -> int:
         step.add_argument("--error-list", type=Path, default=None)
         step.add_argument("--registered", type=Path, default=DEFAULT_REGISTERED_PATH)
         step.add_argument("--out", type=Path, required=True)
+        step.add_argument(
+            "--workers",
+            type=int,
+            default=1,
+            help="processes to call the registered functions on; the record is the same at any",
+        )
         kind = step.add_mutually_exclusive_group(required=True)
         kind.add_argument("--real", action="store_true", help="the cleaned archive, after K")
         kind.add_argument("--synthetic-stand-in", action="store_true", help="a dry run")
@@ -345,7 +372,9 @@ def main(argv: list[str] | None = None) -> int:
         )
         return 0
     if args.step == "prepare":
-        prepared, _ = _prepare(args, config)
+        with contextlib.ExitStack() as held:
+            prepared, pool, _ = _prepare(args, config, held)
+        print(pool.log())
         target = args.out / "contrasts"
         target.mkdir(parents=True, exist_ok=True)
         contrasts = _test_c_contrasts(prepared)
@@ -372,38 +401,43 @@ def main(argv: list[str] | None = None) -> int:
             json.dump(doc, handle)
         print(f"wrote {path}")
         return 0
-    prepared, (registry, index, first, last, hold, seen, era, cleaning) = _prepare(args, config)
-    contrasts = _test_c_contrasts(prepared)
-    unlike = _unlike_prepare(args.out, prepared, contrasts)
-    if unlike is not None:
-        sys.exit(f"refused: {unlike}")
-    test_c_reads = {}
-    for name, contrast in contrasts.items():
-        block_docs = _blocks(args.out, name)
-        if not block_docs:
-            # The record is written once: a row left out here could never be added (round 1, K1).
-            sys.exit(
-                f"refused: {name} has no Test C blocks; every contrast prepare saved is composed "
-                "before the record is written"
+    with contextlib.ExitStack() as held:
+        prepared, pool, (registry, index, first, last, hold, seen, era, cleaning) = _prepare(
+            args, config, held
+        )
+        contrasts = _test_c_contrasts(prepared)
+        unlike = _unlike_prepare(args.out, prepared, contrasts)
+        if unlike is not None:
+            sys.exit(f"refused: {unlike}")
+        test_c_reads = {}
+        for name, contrast in contrasts.items():
+            block_docs = _blocks(args.out, name)
+            if not block_docs:
+                # The record is written once: a row left out here could never be added (round 1, K1).
+                sys.exit(
+                    f"refused: {name} has no Test C blocks; every contrast prepare saved is composed "
+                    "before the record is written"
+                )
+            observed = headline_test_c(contrast, config).full_signature_auc
+            try:
+                test_c_reads[name] = rec.compose_label_permutation(
+                    block_docs, contrast=contrast, observed_auc=observed, config=config
+                )
+            except ValueError as refused:
+                sys.exit(f"refused: {name}: {refused}")
+        with on_many_cores(pool):
+            body = run_phase3(
+                prepared,
+                config,
+                processed_dir=args.processed,
+                index=index,
+                registry=registry,
+                first_day=first,
+                last_day=last,
+                test_c_reads=test_c_reads,
+                era_epochs=None if era is None else era.epochs,
             )
-        observed = headline_test_c(contrast, config).full_signature_auc
-        try:
-            test_c_reads[name] = rec.compose_label_permutation(
-                block_docs, contrast=contrast, observed_auc=observed, config=config
-            )
-        except ValueError as refused:
-            sys.exit(f"refused: {name}: {refused}")
-    body = run_phase3(
-        prepared,
-        config,
-        processed_dir=args.processed,
-        index=index,
-        registry=registry,
-        first_day=first,
-        last_day=last,
-        test_c_reads=test_c_reads,
-        era_epochs=None if era is None else era.epochs,
-    )
+        print(pool.log())
     body = {
         **body,
         "synthetic_stand_in": bool(args.synthetic_stand_in),
