@@ -1,7 +1,7 @@
 #!/bin/bash
 #PBS -N s1phase3
 #PBS -P personal-e1353371
-#PBS -l select=1:ncpus=72:mem=300gb
+#PBS -l select=1:ncpus=72:mem=450gb
 #PBS -l walltime=24:00:00
 #PBS -j oe
 #
@@ -32,8 +32,11 @@
 # COST (measured 2026-12-26 on one 72-core Vanda node, on made-up archives of the main set's days
 # and events with 25 and with 65 eggs a day; docs/phase3_diagnostics.md, that date): the index and
 # prepare 11 and 17 min; record, which prepares again, about 3.5 h at 25 eggs, 87 min of it Test A's
-# 24 cells. In one process record would take about ten days. The 65-egg trial held 154 GB. The
-# record is the same at any WORKERS; an unused walltime costs nothing.
+# 24 cells. In one process record would take about ten days. The record
+# is the same at any WORKERS; an unused walltime costs nothing.
+# MEMORY: the 65-egg trial held 316 GB, in the genuineness gate's leave-one-egg-out matches: each
+# process holds the index less its egg, about 4 GB, and 54 ran at once. 72 at once would hold about
+# 400 GB. On a node with less, set WORKERS lower: the record is the same.
 # TEST C'S BLOCKS stay one core each: 100 nested 5 x 5 CVs in the registered order of draws. Pack
 # them, a contrast to a node: indices 0 to 99 in one line of PACK_FILE, 72 at a time, with
 # scripts/hpc/pack_parallel.pbs (its -P and -q overridden on Vanda):
