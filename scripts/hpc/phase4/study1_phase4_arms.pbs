@@ -14,8 +14,9 @@
 #     this commit, on the pinned calendar; the Phase-1 verdict that released it, PHASE1_VERDICT; the
 #     main-set clone it waited for, CLONE_ARCHIVE; the arm's archive, ARCHIVE: the primary's for
 #     the out-of-bound arm, Phase 1's error-list cleaning for the error-list arm), then the arm's
-#     own holdout fit on the primary's holdout draw. Single-threaded.
-#   STEP=scan (array -J 0-5): one block of twelve 92-day chunks per subjob over NCPUS workers, on the
+#     own holdout fit on the primary's holdout draw, its windows read a day to a process.
+#   STEP=scan (one job naming its BLOCK, or an array subjob): one block of the primary's chunk plan
+#     over WORKERS processes (the job's cores by default), each reading a day's rows once, on the
 #     arm's fit, each chunk saved with its record as it finishes. A resubmitted block scans only its
 #     missing chunks.
 #   STEP=compose (one job): the arm's §6.6 test on the headline set and Q, beside the primary run's
@@ -51,7 +52,8 @@
 #   Core-hours reserved (cores × walltime; the last block holds 4 of its 12 chunks, so 6 blocks of
 #   12 cores are charged ≈627 core-h for the scan, ≈1,056 at the error-list arm's upper bound):
 #   refit ≈652 / ≈652–1,107 / ≈1,305–1,759; reuse ≈627 / ≈627–1,056 / ≈1,254–1,684.
-#   Wall time, queue waits excluded, at 12 cores a block and four jobs running at once (the cap,
+#   Wall time as first priced, before a step used a whole node (2026-12-26), queue waits excluded,
+#   at 12 cores a block and four jobs running at once (the cap,
 #   2026-10-30), so one arm's six blocks run in two waves:
 #   | option          | out-of-bound arm       | error-list arm         | both arms          |
 #   |-----------------|------------------------|------------------------|--------------------|
@@ -72,9 +74,9 @@
 #   P=$HOME/s1_phase4_run   # the primary run's directory
 #   OOB=$HOME/s1_phase4_arm_oob && mkdir -p "$OOB/logs" && cd "$OOB/logs" && \
 #   V=ARM=out_of_bound_excluded,REPO=$HOME/gcpsig-p4run,OUTDIR=$OOB,ARCHIVE=<the primary's cleaned archive>,CALENDAR=<the pinned calendar.json>,CAL_VENV=$HOME/gcpsig-mm,EXTRA_PYTHONPATH=$HOME/p4ctl-extra
-#   qsub -l select=1:ncpus=1:mem=48gb -v STEP=fit,PRIMARY_OUTDIR=$P,CLONE_ARCHIVE=$HOME/s1_phase4_clone_archive,PHASE1_VERDICT=<the verdict that released the primary>,$V "$J"
+#   qsub -v STEP=fit,PRIMARY_OUTDIR=$P,CLONE_ARCHIVE=$HOME/s1_phase4_clone_archive,PHASE1_VERDICT=<the verdict that released the primary>,$V "$J"
 #   ... once `status` shows the arm fitted ...
-#   qsub -J 0-5 -v STEP=scan,$V "$J"
+#   qsub -v STEP=scan,BLOCK=0,$V "$J"
 #   ... once `status` shows every chunk done ...
 #   qsub -l select=1:ncpus=1:mem=48gb -l walltime=24:00:00 -v STEP=compose,CLONE_OUTDIR=$HOME/s1_phase4_clone,$V "$J"
 #   The error-list arm the same, with ARM=error_list, its own OUTDIR, and ARCHIVE=<Phase 1's
@@ -82,8 +84,8 @@
 # ===========================================================================
 #PBS -P gcp_gdelt_probe
 #PBS -q parallel
-#PBS -l select=1:ncpus=12:mem=48gb
-#PBS -l walltime=96:00:00
+#PBS -l select=1:ncpus=72:mem=300gb
+#PBS -l walltime=24:00:00
 #PBS -j oe
 #PBS -N s1p4arm
 set -euo pipefail
@@ -106,6 +108,9 @@ export PYTHONPATH="$REPO/src"
 if [ -n "${EXTRA_PYTHONPATH:-}" ]; then export PYTHONPATH="$PYTHONPATH:$EXTRA_PYTHONPATH"; fi
 mkdir -p "$OUTDIR/logs"
 LOG="$OUTDIR/logs/phase4_arm_${STEP}_$(printf %02d "${PBS_ARRAY_INDEX:-0}").log"
+# The processes the registered functions are called on (gcpsig.many_core): what is written is the
+# same at any.
+WORKERS="${WORKERS:-${NCPUS:-1}}"
 if ! [[ "$PRECOMMIT_SHA" =~ ^[0-9a-f]{7,40}$ ]]; then
   echo "FATAL: PRECOMMIT_SHA is not a commit; pin it to R by editing this file" | tee -a "$LOG"; exit 3
 fi
@@ -177,12 +182,13 @@ case "$STEP" in
     : "${PHASE1_VERDICT:?PHASE1_VERDICT not set (the Phase-1 verdict, phase1_reproduction.json)}"
     /usr/bin/time -v "$PY" "$SCRIPT" fit --arm "$ARM" --archive "$ARCHIVE" --calendar "$CALENDAR" \
       --out "$OUTDIR" --primary-run "$PRIMARY_OUTDIR" --clone-archive "$CLONE_ARCHIVE" \
-      --phase1-verdict "$PHASE1_VERDICT" 2>&1 | tee -a "$LOG"
+      --phase1-verdict "$PHASE1_VERDICT" --workers "$WORKERS" 2>&1 | tee -a "$LOG"
     ;;
   scan)
-    : "${PBS_ARRAY_INDEX:?the scan step is an array subjob}"
-    /usr/bin/time -v "$PY" "$SCRIPT" scan --index "$PBS_ARRAY_INDEX" --archive "$ARCHIVE" \
-      --out "$OUTDIR" --workers "${NCPUS:-12}" 2>&1 | tee -a "$LOG"
+    INDEX="${PBS_ARRAY_INDEX:-${BLOCK:-}}"
+    : "${INDEX:?the scan step is an array subjob, or names its BLOCK}"
+    /usr/bin/time -v "$PY" "$SCRIPT" scan --index "$INDEX" --archive "$ARCHIVE" \
+      --out "$OUTDIR" --workers "$WORKERS" --read-by-day 2>&1 | tee -a "$LOG"
     ;;
   compose)
     # The arm's result is read after the clone's scan, as the primary's: the driver refuses

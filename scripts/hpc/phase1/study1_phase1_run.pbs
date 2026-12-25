@@ -50,12 +50,17 @@
 #     nohup $HOME/gcpsig-mm/bin/python scripts/study1_phase1_run.py fetch --raw $RAW --span main \
 #       --k-osf-update '<the OSF update filing K>' > $HOME/s1_phase1_fetch_main.log 2>&1 &
 #     $HOME/gcpsig-mm/bin/python scripts/study1_phase1_run.py status --raw $RAW
-# MEMORY: 16 GB, a placeholder: the cleaning streams a day at a time, the reproduction reads
-#   one event's window at a time and the timestamp column a row group at a time, and the
-#   day-of-year step one main-set day at a time. Unmeasured on the real archive; /usr/bin/time -v
-#   below records the peak.
+# PROCESSES: the clean step cleans a year to a process and the day-of-year step reads a day to one
+#   (WORKERS, by default the job's cores; gcpsig.controls.many_core_archive, 2026-12-26). The span
+#   is 18 years, so a cleaning uses 18 at most, and its largest year bounds its wall time. The
+#   header asks for one core; the SUBMIT lines name what each step can use.
+# MEMORY: 16 GB for one process, a placeholder: the cleaning streams a day at a time, the
+#   reproduction reads one event's window at a time and the timestamp column a row group at a time,
+#   and the day-of-year step one main-set day at a time. A process peaked at 1.0 GB on made-up
+#   65-egg days (2026-12-26). Unmeasured on the real archive; /usr/bin/time -v below records the
+#   peak.
 # WALLTIME: over-requested; the cleaning of 6,331 days and the day-of-year step's read of the main
-#   set's 5,844 are unmeasured (a few seconds a day, single threaded), and a killed step leaves no
+#   set's 5,844 are unmeasured (a few seconds a day in one process), and a killed step leaves no
 #   record, so it is rerun into a new directory.
 #
 # PRECOMMIT_SHA is R's, set by editing this file at R (qsub -v cannot set it, the 2026-10-30
@@ -67,12 +72,12 @@
 #   V=REPO=$HOME/gcpsig-p1run,OUTDIR=$OUT,RAW=<the raw directory>,CAL_VENV=$HOME/gcpsig-mm,EXTRA_PYTHONPATH=$HOME/p4ctl-extra
 #   qsub -v STEP=clean,SPAN=tuning,ARCHIVE=$HOME/s1_phase1_tuning_archive,$V "$J"
 #   ... after K, the main set fetched, and the Phase-4 job's STEP=clone done at this commit ...
-#   qsub -v STEP=clean,SPAN=archive,ARCHIVE=$HOME/s1_phase1_archive,CLONE_ARCHIVE=$HOME/s1_phase4_clone_archive,$V "$J"
-#   qsub -v STEP=clean,SPAN=archive,ARM=error_list,ARCHIVE=$HOME/s1_phase1_error_list_archive,CLONE_ARCHIVE=$HOME/s1_phase4_clone_archive,$V "$J"
+#   qsub -l select=1:ncpus=18:mem=64gb -v STEP=clean,SPAN=archive,ARCHIVE=$HOME/s1_phase1_archive,CLONE_ARCHIVE=$HOME/s1_phase4_clone_archive,$V "$J"
+#   qsub -l select=1:ncpus=18:mem=64gb -v STEP=clean,SPAN=archive,ARM=error_list,ARCHIVE=$HOME/s1_phase1_error_list_archive,CLONE_ARCHIVE=$HOME/s1_phase4_clone_archive,$V "$J"
 #   ... once the owner settles when §11 may run ...
 #   qsub -v STEP=reproduce,ARCHIVE=$HOME/s1_phase1_archive,ERROR_LIST_ARCHIVE=$HOME/s1_phase1_error_list_archive,REGISTRY=<pred_formal_2026-09-26.html>,PUBLISHED=<results.html of 2026-11-13>,$V "$J"
 #   ... once the verdict reads reproduced ...
-#   qsub -v STEP=day_of_year,ARCHIVE=$HOME/s1_phase1_archive,PHASE1_VERDICT=$OUT/phase1_reproduction.json,$V "$J"
+#   qsub -l select=1:ncpus=72:mem=150gb -v STEP=day_of_year,ARCHIVE=$HOME/s1_phase1_archive,PHASE1_VERDICT=$OUT/phase1_reproduction.json,$V "$J"
 # ===========================================================================
 #PBS -P gcp_gdelt_probe
 #PBS -q parallel
@@ -98,6 +103,9 @@ export PYTHONPATH="$REPO/src"
 if [ -n "${EXTRA_PYTHONPATH:-}" ]; then export PYTHONPATH="$PYTHONPATH:$EXTRA_PYTHONPATH"; fi
 mkdir -p "$OUTDIR/logs"
 ARM="${ARM:-primary}"
+# The processes the registered functions are called on (gcpsig.many_core): what is written is the
+# same at any.
+WORKERS="${WORKERS:-${NCPUS:-1}}"
 LOG="$OUTDIR/logs/phase1_${STEP}_${SPAN:-none}_${ARM}.log"
 if ! [[ "$PRECOMMIT_SHA" =~ ^[0-9a-f]{7,40}$ ]]; then
   echo "FATAL: PRECOMMIT_SHA is not a commit; pin it to R by editing this file" | tee -a "$LOG"; exit 3
@@ -163,13 +171,13 @@ case "$STEP" in
     case "$SPAN" in
       tuning)
         /usr/bin/time -v "$PY" "$SCRIPT" clean --raw "$RAW" --out "$ARCHIVE" --span tuning \
-          --arm "$ARM" 2>&1 | tee -a "$LOG"
+          --arm "$ARM" --workers "$WORKERS" 2>&1 | tee -a "$LOG"
         ;;
       archive)
         # The whole span waits for the built main-set clone: the driver refuses without it.
         : "${CLONE_ARCHIVE:?CLONE_ARCHIVE not set (the main-set clone cleaned archive)}"
         /usr/bin/time -v "$PY" "$SCRIPT" clean --raw "$RAW" --out "$ARCHIVE" --span archive \
-          --clone-archive "$CLONE_ARCHIVE" --arm "$ARM" 2>&1 | tee -a "$LOG"
+          --clone-archive "$CLONE_ARCHIVE" --arm "$ARM" --workers "$WORKERS" 2>&1 | tee -a "$LOG"
         ;;
       *)
         echo "FATAL: SPAN must be tuning or archive; got $SPAN" | tee -a "$LOG"; exit 2
@@ -188,7 +196,7 @@ case "$STEP" in
   day_of_year)
     : "${PHASE1_VERDICT:?PHASE1_VERDICT not set (the verdict of the reproduce step, which releases it)}"
     /usr/bin/time -v "$PY" "$SCRIPT" day-of-year --archive "$ARCHIVE" \
-      --phase1-verdict "$PHASE1_VERDICT" --out "$OUTDIR" \
+      --phase1-verdict "$PHASE1_VERDICT" --out "$OUTDIR" --workers "$WORKERS" \
       --notes "Phase-1 day-of-year diagnostic, job ${PBS_JOBID:-none}" 2>&1 | tee -a "$LOG"
     ;;
   *)

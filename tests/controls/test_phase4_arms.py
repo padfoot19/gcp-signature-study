@@ -1931,12 +1931,16 @@ class TestTheArmsJob:
         code, calls = pinned_arms.run(STEP="fit", ARM=OOB, **{**_FIT_ENV, missing: ""})
         assert code != 0 and calls == []
 
-    def test_the_scan_is_an_array_subjob(self, pinned_arms: PinnedJob) -> None:
+    def test_the_scan_names_its_block(self, pinned_arms: PinnedJob) -> None:
+        """As an array subjob, or by ``BLOCK`` where one job scans the whole plan."""
         code, calls = pinned_arms.run(STEP="scan", ARM=EL)
         assert code != 0 and calls == []
         code, calls = pinned_arms.run(STEP="scan", ARM=EL, PBS_ARRAY_INDEX="4", NCPUS="12")
         assert code == 0 and calls[0][1:3] == ["scan", "--index"] and calls[0][3] == "4"
         assert calls[0][calls[0].index("--workers") + 1] == "12"
+        assert "--read-by-day" in calls[0]
+        code, calls = pinned_arms.run(STEP="scan", ARM=EL, BLOCK="0")
+        assert code == 0 and calls[-1][3] == "0"
 
     def test_the_compose_reads_the_clones_run(self, pinned_arms: PinnedJob) -> None:
         code, calls = pinned_arms.run(STEP="compose", ARM=OOB)

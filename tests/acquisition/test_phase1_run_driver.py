@@ -2614,7 +2614,15 @@ class TestTheJob:
             "tuning",
             "--arm",
             "primary",
+            "--workers",
+            "1",
         ]
+
+    def test_the_steps_use_the_cores_the_job_was_given(self, pinned: PinnedJob) -> None:
+        clean = {"STEP": "clean", "SPAN": "archive", "CLONE_ARCHIVE": "/ca"}
+        for env in (clean, {"STEP": "day_of_year", "PHASE1_VERDICT": "/p1"}):
+            code, calls = pinned.run(**env, NCPUS="18")
+            assert code == 0 and calls[-1][calls[-1].index("--workers") + 1] == "18"
 
     def test_the_error_list_arm_is_passed_through(self, pinned: PinnedJob) -> None:
         """``ARM`` reaches the driver, which refuses the arm on the tuning set."""

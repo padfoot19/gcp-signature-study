@@ -10,8 +10,8 @@
 # WHAT: scripts/study1_phase4_run.py, one step per submission, chosen by STEP, for the run KIND
 #   names: KIND=clone, the main set's pseudorandom clone (§6.8 item 5 (a-iv)), or KIND=real.
 #   STEP=clone (KIND=clone, one job): the main set's raw daily files (RAW) cloned into CLONE_RAW,
-#     §6.8.1's construction, and the clone cleaned into ARCHIVE and labelled. Single-threaded;
-#     unmeasured at the main set's 5,844 days. KEEP CLONE_RAW where it is, on the host Phase 1's
+#     §6.8.1's construction, and the clone cleaned into ARCHIVE and labelled: a day, then a year, to
+#     a process. In one process it took over four hours for the main set's 5,844 days. KEEP CLONE_RAW where it is, on the host Phase 1's
 #     cleaning runs on, until that job's STEP=clean SPAN=archive is done under both arms: ARCHIVE's
 #     label records CLONE_RAW's absolute path, and the whole span's cleaning reads the days the
 #     clone drew from CLONE_RAW's own label there. Deleted, moved, or built on another host, that
@@ -21,11 +21,15 @@
 #     until Phase 1 has reproduced, PHASE1_VERDICT, and reads only Phase 1's primary cleaning of
 #     the whole span at this commit, by its clean record; the clone's run refuses an archive that is
 #     not the main-set clone's and takes no Phase-1 verdict), then the
-#     10% holdout fit, single-threaded: ~168k holdout windows at ~0.54 s on §6.8.5's 30-egg
-#     replicates, about 25 h, unmeasured on the real archive.
-#   STEP=scan (array -J 0-5): one block of twelve 92-day chunks per subjob over NCPUS workers, each
-#     chunk saved with its record as it finishes (64 chunks for 5,844 days; ~9 h a chunk at §6.8.5's
-#     ~1.3 s a window). A resubmitted block scans only its missing chunks.
+#     10% holdout fit, its windows read a day to a process: ~168k holdout windows at ~0.54 s on
+#     §6.8.5's 30-egg replicates, about 25 h in one process, unmeasured on the real archive. The fit
+#     cuts the scan into chunks of CHUNK_DAYS days, PER_BLOCK of them to a block (28 and 209 by
+#     default: the main set's 209 chunks in one block).
+#   STEP=scan (one job naming its BLOCK, or an array subjob): one block's chunks over
+#     WORKERS processes, each reading a day's rows once, each chunk saved with its record as it
+#     finishes. A resubmitted block scans only its missing chunks.
+#   WORKERS is the job's cores by default. What is written is the same at any WORKERS, CHUNK_DAYS and
+#   PER_BLOCK, but for the records' own account of them (gcpsig.controls.many_core_scan, 2026-12-26).
 #   STEP=compose (one job): the chunks' field, the §6.6 test and its arms, Outcome 5's Q, the
 #     verdict written once and read back. The clone's verdict also carries its Q against 18.42 and
 #     (c)'s diurnality.
@@ -50,24 +54,24 @@
 #   J=$HOME/gcpsig-p4run/scripts/hpc/phase4/study1_phase4_run.pbs
 #   COUT=$HOME/s1_phase4_clone && mkdir -p "$COUT/logs" && cd "$COUT/logs" && \
 #   C=KIND=clone,REPO=$HOME/gcpsig-p4run,OUTDIR=$COUT,ARCHIVE=$HOME/s1_phase4_clone_archive,CALENDAR=<the pinned calendar.json>,CAL_VENV=$HOME/gcpsig-mm,EXTRA_PYTHONPATH=$HOME/p4ctl-extra
-#   qsub -l select=1:ncpus=1:mem=48gb -v STEP=clone,RAW=<the raw archive>,CLONE_RAW=$HOME/s1_phase4_clone_raw,$C "$J"
+#   qsub -l walltime=24:00:00 -v STEP=clone,RAW=<the raw archive>,CLONE_RAW=$HOME/s1_phase4_clone_raw,$C "$J"
 #   ... once the clone's archive is labelled complete ...
-#   qsub -l select=1:ncpus=1:mem=48gb -v STEP=fit,$C "$J"
-#   qsub -J 0-5 -v STEP=scan,$C "$J"
+#   qsub -v STEP=fit,$C "$J"
+#   qsub -v STEP=scan,BLOCK=0,$C "$J"
 #   qsub -l select=1:ncpus=1:mem=48gb -l walltime=24:00:00 -v STEP=compose,$C "$J"
 #   OUT=$HOME/s1_phase4_run && mkdir -p "$OUT/logs" && cd "$OUT/logs" && \
 #   V=KIND=real,REPO=$HOME/gcpsig-p4run,OUTDIR=$OUT,ARCHIVE=<Phase 1's primary cleaning of the whole span>,CALENDAR=<the pinned calendar.json>,CAL_VENV=$HOME/gcpsig-mm,EXTRA_PYTHONPATH=$HOME/p4ctl-extra
 #   ... once the Phase-1 verdict is written at this commit (scripts/hpc/phase1/study1_phase1_run.pbs) ...
-#   qsub -l select=1:ncpus=1:mem=48gb -v STEP=fit,CLONE_ARCHIVE=$HOME/s1_phase4_clone_archive,PHASE1_VERDICT=<the Phase-1 run's phase1_reproduction.json>,$V "$J"
-#   ... once `status` shows the run fitted, and `blocks` prints six blocks ...
-#   qsub -J 0-5 -v STEP=scan,$V "$J"
+#   qsub -v STEP=fit,CLONE_ARCHIVE=$HOME/s1_phase4_clone_archive,PHASE1_VERDICT=<the Phase-1 run's phase1_reproduction.json>,$V "$J"
+#   ... once `status` shows the run fitted, and `blocks` prints one block ...
+#   qsub -v STEP=scan,BLOCK=0,$V "$J"
 #   ... once `status` shows every chunk done, and the clone's verdict is written ...
 #   qsub -l select=1:ncpus=1:mem=48gb -l walltime=24:00:00 -v STEP=compose,CLONE_OUTDIR=$COUT,$V "$J"
 # ===========================================================================
 #PBS -P gcp_gdelt_probe
 #PBS -q parallel
-#PBS -l select=1:ncpus=12:mem=48gb
-#PBS -l walltime=96:00:00
+#PBS -l select=1:ncpus=72:mem=300gb
+#PBS -l walltime=24:00:00
 #PBS -j oe
 #PBS -N s1p4run
 set -euo pipefail
@@ -90,6 +94,13 @@ export PYTHONPATH="$REPO/src"
 if [ -n "${EXTRA_PYTHONPATH:-}" ]; then export PYTHONPATH="$PYTHONPATH:$EXTRA_PYTHONPATH"; fi
 mkdir -p "$OUTDIR/logs"
 LOG="$OUTDIR/logs/phase4_${STEP}_$(printf %02d "${PBS_ARRAY_INDEX:-0}").log"
+# The processes the registered functions are called on (gcpsig.many_core): what is written is the
+# same at any.
+WORKERS="${WORKERS:-${NCPUS:-1}}"
+# How the fit cuts the scan: days to a chunk, and chunks to a block (an array subjob). The scores do
+# not depend on it.
+CHUNK_DAYS="${CHUNK_DAYS:-28}"
+PER_BLOCK="${PER_BLOCK:-209}"
 if ! [[ "$PRECOMMIT_SHA" =~ ^[0-9a-f]{7,40}$ ]]; then
   echo "FATAL: PRECOMMIT_SHA is not a commit; pin it to R by editing this file" | tee -a "$LOG"; exit 3
 fi
@@ -160,7 +171,7 @@ case "$STEP" in
     : "${RAW:?RAW not set (the main set raw daily files)}"
     : "${CLONE_RAW:?CLONE_RAW not set (a new directory for the clone daily files)}"
     /usr/bin/time -v "$PY" "$SCRIPT" clone --raw "$RAW" --clone "$CLONE_RAW" \
-      --archive "$ARCHIVE" 2>&1 | tee -a "$LOG"
+      --archive "$ARCHIVE" --workers "$WORKERS" 2>&1 | tee -a "$LOG"
     ;;
   fit)
     if [ "$KIND" = real ]; then
@@ -171,16 +182,19 @@ case "$STEP" in
       : "${PHASE1_VERDICT:?PHASE1_VERDICT not set (the Phase-1 verdict, phase1_reproduction.json)}"
       /usr/bin/time -v "$PY" "$SCRIPT" fit --archive "$ARCHIVE" --calendar "$CALENDAR" \
         --out "$OUTDIR" "$KIND_FLAG" --clone-archive "$CLONE_ARCHIVE" \
-        --phase1-verdict "$PHASE1_VERDICT" 2>&1 | tee -a "$LOG"
+        --phase1-verdict "$PHASE1_VERDICT" --workers "$WORKERS" \
+        --chunk-days "$CHUNK_DAYS" --per-block "$PER_BLOCK" 2>&1 | tee -a "$LOG"
     else
       /usr/bin/time -v "$PY" "$SCRIPT" fit --archive "$ARCHIVE" --calendar "$CALENDAR" \
-        --out "$OUTDIR" "$KIND_FLAG" 2>&1 | tee -a "$LOG"
+        --out "$OUTDIR" "$KIND_FLAG" --workers "$WORKERS" \
+        --chunk-days "$CHUNK_DAYS" --per-block "$PER_BLOCK" 2>&1 | tee -a "$LOG"
     fi
     ;;
   scan)
-    : "${PBS_ARRAY_INDEX:?the scan step is an array subjob}"
-    /usr/bin/time -v "$PY" "$SCRIPT" scan --index "$PBS_ARRAY_INDEX" --archive "$ARCHIVE" \
-      --out "$OUTDIR" --workers "${NCPUS:-12}" 2>&1 | tee -a "$LOG"
+    INDEX="${PBS_ARRAY_INDEX:-${BLOCK:-}}"
+    : "${INDEX:?the scan step is an array subjob, or names its BLOCK}"
+    /usr/bin/time -v "$PY" "$SCRIPT" scan --index "$INDEX" --archive "$ARCHIVE" \
+      --out "$OUTDIR" --workers "$WORKERS" --read-by-day 2>&1 | tee -a "$LOG"
     ;;
   compose)
     if [ "$KIND" = real ]; then

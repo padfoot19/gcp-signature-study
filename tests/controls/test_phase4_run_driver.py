@@ -55,7 +55,7 @@ from gcpsig.acquisition import clean_archive, phase1_run
 from gcpsig.acquisition.phase1_run import CLEAN_RECORD, RELEASED_CLEANING_KEYS
 from gcpsig.anomaly.enrichment import EventWindow, build_aggregate_score_field, cross_day_structure
 from gcpsig.anomaly.scan import STRIDE_SECONDS, HoldoutFit, ScanResult, build_window_starts
-from gcpsig.config import RNG_SEED
+from gcpsig.config import MAIN_SET, RNG_SEED
 from gcpsig.controls import phase4_run as run
 from gcpsig.controls import phase4_scan_run as scan_run
 from gcpsig.controls.phase4_run import (
@@ -2581,7 +2581,7 @@ class TestTheJob:
         assert code == 0 and calls[0][1] == "compose" and "--clone-run" not in calls[0]
 
     def test_the_clone_step_builds_the_clones_archive(self, pinned: PinnedJob) -> None:
-        code, calls = pinned.run(STEP="clone", KIND="clone", RAW="/r", CLONE_RAW="/cr")
+        code, calls = pinned.run(STEP="clone", KIND="clone", RAW="/r", CLONE_RAW="/cr", NCPUS="72")
         assert code == 0 and calls[0][1:] == [
             "clone",
             "--raw",
@@ -2590,7 +2590,25 @@ class TestTheJob:
             "/cr",
             "--archive",
             str(pinned.tmp / "archive"),
+            "--workers",
+            "72",
         ]
+
+    @pytest.mark.parametrize("kind", ["clone", "real"])
+    def test_the_fit_and_the_scan_use_the_cores_the_job_was_given(
+        self, pinned: PinnedJob, kind: str
+    ) -> None:
+        """The main set's 209 chunks of 28 days are one block, for one node's processes."""
+        waits = {"CLONE_ARCHIVE": "/ca", "PHASE1_VERDICT": "/p1"} if kind == "real" else {}
+        code, calls = pinned.run(STEP="fit", KIND=kind, NCPUS="72", **waits)
+        assert code == 0
+        for flag, value in (("--workers", "72"), ("--chunk-days", "28"), ("--per-block", "209")):
+            assert calls[0][calls[0].index(flag) + 1] == value
+        assert -(-((MAIN_SET[1] - MAIN_SET[0]).days + 1) // 28) == 209
+        code, calls = pinned.run(STEP="scan", KIND=kind, NCPUS="72", BLOCK="0")
+        assert code == 0 and calls[-1][1:4] == ["scan", "--index", "0"]
+        assert calls[-1][calls[-1].index("--workers") + 1] == "72" and "--read-by-day" in calls[-1]
+        assert pinned.run(STEP="scan", KIND=kind, NCPUS="72")[0] != 0
 
     @pytest.mark.parametrize(
         "env",
