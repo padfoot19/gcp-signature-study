@@ -12,7 +12,7 @@ import numpy as np
 import pytest
 
 from gcpsig.many_core import ManyCore
-from gcpsig.mmd.permutation import permutation_test
+from gcpsig.mmd.permutation import B_PREREG, ProtocolViolationError, permutation_test
 from gcpsig.paths.signature import truncated_signature_dim
 from gcpsig.supervised import test_a as test_a_module
 from gcpsig.supervised import test_b as test_b_module
@@ -78,6 +78,20 @@ def test_what_the_registered_tests_refuse_is_refused(samples: tuple[Any, Any]) -
                 run_test_a_on_features(bad, baselines, kernel="linear", seed=None, **SETTINGS)
             with pytest.raises(ValueError):
                 run_test_b_on_features(bad, baselines, seed=None, **SETTINGS)
+
+
+@pytest.mark.parametrize("B", [100, B_PREREG - 1])
+def test_a_count_under_the_floor_is_refused_before_a_process_is_asked(
+    samples: tuple[Any, Any], B: int
+) -> None:
+    """The floor each test is held to (10,000 shuffles) holds here: no reason given, no run."""
+    asked = {**SETTINGS, "B": B, "exploratory_reason": None}
+    with ManyCore(WORKERS) as pool, mc.tests_on_many_cores(pool):
+        with pytest.raises(ProtocolViolationError):
+            run_test_a_on_features(*samples, kernel="linear", seed=None, **asked)
+        with pytest.raises(ProtocolViolationError):
+            run_test_b_on_features(*samples, seed=None, **asked)
+    assert _tallies(pool) == {}
 
 
 def test_values_from_another_test_are_refused(

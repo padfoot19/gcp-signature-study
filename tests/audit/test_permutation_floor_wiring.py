@@ -91,6 +91,20 @@ EXEMPT: Final[dict[str, str]] = {
         "pinned by `test_exempt_calibration_runners_still_default_to_the_floor` so exemption "
         "from the guard is not licence to lower B."
     ),
+    # ---- 2026-12-26: a registered test's own shuffles, computed on many processes ----
+    # Neither chooses a B or reports a p. Each is handed the B of a test whose verdict entry point
+    # has already passed the floor, and gives that test its statistics back.
+    "mmd/permutations_ahead.py": (
+        "The engine's shuffles shared between processes, as `mmd/permutation.py` is the engine. "
+        "Its verdict caller is §6.9.4's test in `alternatives/timing_archive.py`, whose guard runs "
+        "before it calls this in the engine's place; the B it is given is that test's."
+    ),
+    "supervised/tests_many_core.py": (
+        "§6.1's Test A and §6.2's Test B from their cores on, called in the cores' place by "
+        "`run_test_a_on_features` and `run_test_b_on_features`, after each one's guard. "
+        "`tests/supervised/test_tests_many_core.py` checks that a B under the floor is refused "
+        "there before a process is given anything."
+    ),
 }
 
 #: Modules the widened roster exposed on 2026-09-08, whose status is a protocol judgement.

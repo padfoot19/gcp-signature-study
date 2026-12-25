@@ -19,7 +19,7 @@ from gcpsig.alternatives import many_core as mc
 from gcpsig.alternatives import timing_archive as ta
 from gcpsig.alternatives.egghosts import Period, family_of
 from gcpsig.many_core import ManyCore
-from gcpsig.mmd.permutation import permutation_test
+from gcpsig.mmd.permutation import ProtocolViolationError, permutation_test
 from gcpsig.network.many_core import tiles_ahead
 from tests.alternatives.test_battery_run_driver import (  # noqa: F401 -- two fixtures, by name
     _argv,
@@ -129,6 +129,20 @@ def test_one_worker_replaces_nothing() -> None:
     with ManyCore(1) as pool, mc.on_many_cores(pool):
         assert {n: getattr(br, n) for n in before} == before
         assert vars(ta)["permutation_test"] is permutation_test
+
+
+def test_section_694_under_the_floor_is_refused_before_a_process_is_asked() -> None:
+    """§6.9.4 is a primary battery test: fewer than 10,000 shuffles need a stated reason."""
+    present = np.ones((60, 4), dtype=bool)
+    windows = [
+        ta.ArtefactWindow(valid_mask=present, out_of_bound=~present, roster_width=4)
+        for _ in range(4)
+    ]
+    with ManyCore(WORKERS) as pool, mc.on_many_cores(pool):
+        assert vars(ta)["permutation_test"] is not permutation_test
+        with pytest.raises(ProtocolViolationError):
+            ta.run_timing_archive_test(windows[:2], windows[2:], B=9_999)
+        assert pool.tallies == []
 
 
 def test_a_process_builds_the_family_lookup_from_the_locked_periods() -> None:
