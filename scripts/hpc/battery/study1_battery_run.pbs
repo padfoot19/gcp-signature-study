@@ -1,8 +1,8 @@
 #!/bin/bash
 #PBS -N s1battery
 #PBS -P personal-e1353371
-#PBS -l select=1:ncpus=1:mem=32gb
-#PBS -l walltime=168:00:00
+#PBS -l select=1:ncpus=72:mem=300gb
+#PBS -l walltime=08:00:00
 #PBS -j oe
 #
 # Study 1's §6.9 primary battery on the cleaned archive: §6.9.1-§6.9.4 on Test A's carrying
@@ -35,12 +35,12 @@
 # that read it. KIND=dry is a dry run on a synthetic archive
 # (--synthetic-stand-in), which takes no verdict and reads REGISTERED, a scratch file; a real run
 # reads K's file only.
-# Cost: Phase 3's prepare is about 40 h single-threaded (docs/phase3_diagnostics.md, the
-# supplementaries' entry of 2026-12-04); the battery's own features (each window's network and
-# three family readings, the archive-integrity metrics and §6.9.4's 10,000 permutations) are
-# unmeasured at archive scale. The headline windows are held for §6.9.5-§6.9.6: about 5,100 (each
-# event and its ten baselines), near 2 GB at 70 eggs. The walltime is the cap; 32 GB is a
-# placeholder to replace from a first run's peak.
+# COST (measured 2026-12-26 on one 72-core Vanda node, on a made-up archive of the main set's days
+# and events; docs/phase3_diagnostics.md, that date): the index and both matches under 15 min, the
+# battery's own reads and tests about 11 min. Phase 3's prepare alone was about 40 h in one process
+# (the same file, 2026-12-04). The record is the same at any WORKERS. The headline windows are held
+# for §6.9.5-§6.9.6: about 5,100 (each event and its ten baselines), near 2 GB at 70 eggs. The
+# walltime is far over the measured run; an unused walltime costs nothing.
 #
 # PRECOMMIT_SHA is R's, set by editing this file at R (qsub -v cannot set it, the 2026-10-30
 # lesson). Until then the job refuses to run. The values are K's configs/registered.yaml in the

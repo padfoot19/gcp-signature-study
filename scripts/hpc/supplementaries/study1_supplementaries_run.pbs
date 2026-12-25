@@ -2,7 +2,7 @@
 #PBS -N s1supp
 #PBS -P personal-e1353371
 #PBS -l select=1:ncpus=72:mem=300gb
-#PBS -l walltime=48:00:00
+#PBS -l walltime=12:00:00
 #PBS -j oe
 #
 # Study 1's §7.8 supplementaries on the cleaned archive: A1 (lagged correlation, on Phase 5's central
@@ -33,28 +33,13 @@
 # missing or invalid one, and matches both rebuilds within each event's frozen epoch when it adopts
 # the era match. The job refuses an unset or empty ERA_VERDICT for a real run, and any ERA_VERDICT
 # for a dry run, before the interpreter runs.
-# PRICED from two recorded measurements (docs/phase3_diagnostics.md 2026-12-04 and 2026-12-05;
-# workstation core-hours, about 1.4 times on Vanda, docs/phase5_diagnostics.md 2026-11-27, second
-# entry):
-#   - single-threaded, 53 to 69 h: Phase 3's prepare about 40 h (the Phase-3 job's 36 h, the fold and
-#     the period tiles), Phase 5's matcher about 6.5 h, A1's central half 7 to 22 h (1,000 draws a
-#     window: 5.0 s a 900-s window at 65 eggs, 15.6 s at 138, over 465 events and ten baselines
-#     each), A2's scan 0.15 s a window;
-#   - A1's period half, where Phase 5's period reading carried, 130 to 330 core-hours (Phase 5's
-#     standardised triple on the period tiles, 44.9 to 91.2, times A1's 2.9 to 3.6), read over
-#     NCPUS = 8 workers: 16 to 41 h of wall if the 465 blocks balance (the largest block bounds it
-#     below, and is not measured).
-# Wall: 69 to 110 h on the workstation, about 97 to 154 h on Vanda (53 to 69 h, 74 to 97 on
-# Vanda, where the central reading carried). The walltime is 336 h, about 2.2 times the top: the
-# run is unmeasured at archive scale and the largest block's share is unknown, and an unused
-# walltime costs nothing (raised from 168 h at the 2026-12-05 review, where the top sat 1.09
-# times inside it).
-# Core-hours charged at ncpus=8: about 550 to 880 on the workstation's clock, 780 to 1,240 on
-# Vanda; of those, the seven cores idle through the single-threaded part are about 370 to 480
-# (520 to 680 on Vanda), all of the cores but one where the central reading carried. Every tile is
-# counted, an upper bound on the kept positions; window builds are not priced. Memory is unmeasured
-# at archive scale: 32 GB is a placeholder to replace from a first run's peak (the workers each
-# hold one tile and its null draws; the central half holds its windows whole, as before).
+# COST (measured 2026-12-26 on one 72-core Vanda node, on a made-up archive of the main set's days
+# and events; docs/phase3_diagnostics.md, that date): the index and both matches under 15 min, A2's
+# scan 20 s, A1's central half 3 min and, where Phase 5's period reading carried, A1's period half
+# about 55 min (scaled from 18,918 of its 107,568 tiles, timed whole). In one process, with eight
+# for the period half, it was priced at 97 to 154 h on Vanda (the same file, 2026-12-04 and
+# 2026-12-05). The record is the same at any WORKERS. The walltime is far over the measured run; an
+# unused walltime costs nothing.
 #
 # PRECOMMIT_SHA is R's, set by editing this file at R (qsub -v cannot set it, the 2026-10-30
 # lesson). Until then the job refuses to run. The values are K's configs/registered.yaml in the

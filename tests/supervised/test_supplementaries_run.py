@@ -1726,7 +1726,7 @@ def test_the_job_carries_the_post_lock_guards() -> None:
     assert '--phase5-record "$PHASE5_RECORD"' in code
     # Every core the job is given is a worker; the walltime is inside Vanda's 240 h cap.
     text = job.read_text(encoding="utf-8")
-    assert "#PBS -l select=1:ncpus=72:" in text and "#PBS -l walltime=48:00:00" in text
+    assert "#PBS -l select=1:ncpus=72:" in text and "#PBS -l walltime=12:00:00" in text
     assert 'WORKERS="${WORKERS:-${NCPUS:-1}}"' in code and '--workers "$WORKERS"' in code
     assert ': "${ERA_VERDICT:?set ERA_VERDICT' in code
     assert (
