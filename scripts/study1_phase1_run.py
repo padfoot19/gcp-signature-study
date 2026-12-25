@@ -63,6 +63,9 @@ Steps
 - ``status``: the lock state, the fetch's completeness, the cleaning, the verdict. Reads no trial
   value.
 
+``clean`` and ``day-of-year`` take ``--workers N``, the processes the registered functions are
+called on (:mod:`gcpsig.controls.many_core_archive`): the files written are the same at any N.
+
 Usage::
 
     python scripts/study1_phase1_run.py check-published --registry REG.html \
@@ -113,6 +116,7 @@ from gcpsig.acquisition.phase1_run import (
     reproduce,
     run_status,
 )
+from gcpsig.controls.many_core_archive import phase1_on_many_cores
 from gcpsig.controls.runners._verdict import read_verdict_envelope, start_state, unmoved
 from gcpsig.registered import DEFAULT_REGISTERED_PATH
 
@@ -188,16 +192,19 @@ def cmd_fetch(args: argparse.Namespace) -> int:
 def cmd_clean(args: argparse.Namespace) -> int:
     """Clean the span's fetched files into a new directory, with its record."""
     commit, state = _start()
-    record = clean_span(
-        Path(args.raw),
-        Path(args.out),
-        args.span,
-        state=state,
-        git_head=commit,
-        clone_archive=Path(args.clone_archive) if args.clone_archive else None,
-        before_record=lambda: _end_check(commit),
-        arm=args.arm,
-    )
+    with phase1_on_many_cores(args.workers) as pools:
+        record = clean_span(
+            Path(args.raw),
+            Path(args.out),
+            args.span,
+            state=state,
+            git_head=commit,
+            clone_archive=Path(args.clone_archive) if args.clone_archive else None,
+            before_record=lambda: _end_check(commit),
+            arm=args.arm,
+        )
+    for pool in pools:
+        print(pool.log())
     print(
         f"cleaned {len(record['raw_sha256'])} daily files of the {record['span']} span "
         f"({record['first_day']} to {record['last_day']}) under the {record['arm']} arm's list "
@@ -240,16 +247,19 @@ def cmd_day_of_year(args: argparse.Namespace) -> int:
     """Run §6.6's day-of-year diagnostic on the released whole-span cleaning; write its record."""
     commit, state = _start()
     out = Path(args.out)
-    result = day_of_year_diagnostic(
-        Path(args.archive),
-        out,
-        phase1_verdict=Path(args.phase1_verdict),
-        registered_path=Path(args.registered),
-        state=state,
-        git_head=commit,
-        notes=args.notes,
-        before_record=lambda: _end_check(commit),
-    )
+    with phase1_on_many_cores(args.workers) as pools:
+        result = day_of_year_diagnostic(
+            Path(args.archive),
+            out,
+            phase1_verdict=Path(args.phase1_verdict),
+            registered_path=Path(args.registered),
+            state=state,
+            git_head=commit,
+            notes=args.notes,
+            before_record=lambda: _end_check(commit),
+        )
+    for pool in pools:
+        print(pool.log())
     departure = result.departure
     print(
         f"wrote {out / DAY_OF_YEAR_FILE}: the window's departure {departure['estimate']:.4g} "
@@ -313,6 +323,12 @@ def _parser() -> argparse.ArgumentParser:
         choices=tuple(CLEAN_ARMS),
         help="the error list: GCP's alone (primary), or §8's error-list arm (the whole span only)",
     )
+    c.add_argument(
+        "--workers",
+        type=int,
+        default=1,
+        help="processes to clean the years on; the files are the same at any",
+    )
     c.set_defaults(fn=cmd_clean)
     r = sub.add_parser("reproduce")
     r.add_argument("--archive", required=True, help="the whole span's cleaned archive")
@@ -344,6 +360,12 @@ def _parser() -> argparse.ArgumentParser:
         help="K's configs/registered.yaml, whose day_of_year.fixed_date_unit is A_W",
     )
     d.add_argument("--notes", default="")
+    d.add_argument(
+        "--workers",
+        type=int,
+        default=1,
+        help="processes to read the days on; the record is the same at any",
+    )
     d.set_defaults(fn=cmd_day_of_year)
     s = sub.add_parser("status")
     s.add_argument("--raw", default=None)

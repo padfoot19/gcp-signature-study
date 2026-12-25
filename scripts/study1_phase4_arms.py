@@ -37,6 +37,9 @@ Steps
   (:func:`gcpsig.controls.phase4_arms.read_arm_verdict`).
 - ``status``: the arm's progress.
 
+``fit`` takes ``--workers`` and ``scan`` ``--workers`` and ``--read-by-day``, each as the primary
+driver's does (``scripts/study1_phase4_run.py``, "Processes").
+
 A window the primary scores and the arm's removal leaves with a sub-path not complete refuses the
 arm's run (§8; :class:`gcpsig.controls.phase4_arms.ArmWindowFeatures`), at the fit or a scan block:
 the step records the refusal in the arm's directory
@@ -66,13 +69,16 @@ Exit status: 0 the step done; 1 a refusal; 2 a usage error; 3 the Phase-1 hold;
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import sys
 from collections.abc import Sequence
 from pathlib import Path
 
+import gcpsig.controls.phase4_arms as phase4_arms
 from gcpsig.acquisition.phase1_run import Phase1HoldError
 from gcpsig.anomaly.enrichment import AGGREGATE_P_THRESHOLD
+from gcpsig.controls.many_core_scan import fit_on_many_cores, windows_by_day
 from gcpsig.controls.phase4_arms import (
     ARM_REFUSAL_FILE,
     ARM_VERDICT_FILE,
@@ -117,18 +123,21 @@ def cmd_fit(args: argparse.Namespace) -> int:
     events, rejected = load_run_calendar(Path(args.calendar), synthetic_stand_in=False)
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
-    doc = fit_arm(
-        args.arm,
-        Path(args.archive),
-        out,
-        Path(args.primary_run),
-        events,
-        rejected,
-        git_head=commit,
-        clone_archive=Path(args.clone_archive) if args.clone_archive else None,
-        phase1_verdict=Path(args.phase1_verdict) if args.phase1_verdict else None,
-        before_record=lambda: _end_check(commit),
-    )
+    with fit_on_many_cores(args.workers) as pools:
+        doc = fit_arm(
+            args.arm,
+            Path(args.archive),
+            out,
+            Path(args.primary_run),
+            events,
+            rejected,
+            git_head=commit,
+            clone_archive=Path(args.clone_archive) if args.clone_archive else None,
+            phase1_verdict=Path(args.phase1_verdict) if args.phase1_verdict else None,
+            before_record=lambda: _end_check(commit),
+        )
+    for pool in pools:
+        print(pool.log())
     blocks = plan_from_record(doc).blocks()
     print(
         f"the {doc['arm']} arm fitted on {doc['n_holdout_signatures_fit']} of {doc['n_holdout']} "
@@ -150,14 +159,18 @@ def cmd_blocks(args: argparse.Namespace) -> int:
 def cmd_scan(args: argparse.Namespace) -> int:
     """Scan one block's chunks not yet recorded, on the arm's fit and with its features."""
     commit = _start()
-    doc = scan_arm_block(
-        Path(args.archive),
-        Path(args.out),
-        args.index,
-        workers=args.workers,
-        git_head=commit,
-        before_record=lambda: _end_check(commit),
-    )
+    by_day = windows_by_day(args.workers, phase4_arms) if args.read_by_day else None
+    with by_day or contextlib.nullcontext() as reads:
+        doc = scan_arm_block(
+            Path(args.archive),
+            Path(args.out),
+            args.index,
+            workers=args.workers,
+            git_head=commit,
+            before_record=lambda: _end_check(commit),
+        )
+    if reads is not None:
+        print(reads.log())
     print(f"the {doc['arm']} arm, block {args.index}: scanned chunks {doc['chunks_scanned']}")
     return 0
 
@@ -206,6 +219,12 @@ def _parser() -> argparse.ArgumentParser:
     f.add_argument("--primary-run", required=True, help="the primary Phase-4 run's directory")
     f.add_argument("--clone-archive", default=None, help="the main-set clone's cleaned archive")
     f.add_argument("--phase1-verdict", default=None, help="the verdict that released the primary")
+    f.add_argument(
+        "--workers",
+        type=int,
+        default=1,
+        help="processes to read the holdout's windows on; the fit is the same at any",
+    )
     f.set_defaults(fn=cmd_fit)
     b = sub.add_parser("blocks")
     b.add_argument("--out", required=True)
@@ -214,7 +233,12 @@ def _parser() -> argparse.ArgumentParser:
     s.add_argument("--index", type=int, required=True)
     s.add_argument("--archive", required=True)
     s.add_argument("--out", required=True)
-    s.add_argument("--workers", type=int, default=1)
+    s.add_argument("--workers", type=int, default=1, help="chunks scanned at once, a process each")
+    s.add_argument(
+        "--read-by-day",
+        action="store_true",
+        help="decode each day's rows once a process, not once a window; the scores are the same",
+    )
     s.set_defaults(fn=cmd_scan)
     c = sub.add_parser("compose")
     c.add_argument("--calendar", required=True)

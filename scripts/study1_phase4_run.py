@@ -49,6 +49,15 @@ Steps
   read_clone_verdict`), and a verdict that does not read exits 1.
 - ``status``: the run's progress.
 
+Processes
+---------
+``clone`` and ``fit`` take ``--workers N``, the processes the registered functions are called on
+(:mod:`gcpsig.controls.many_core_archive`, :mod:`gcpsig.controls.many_core_scan`). ``scan``'s
+``--workers`` is the scan's own: the chunks it scans at once, each in a process forked from the
+fit's. Its ``--read-by-day`` has each process decode a day's rows once, not once a window. The files
+written are the same at any N, with ``--read-by-day`` and without; the log says how many processes
+there were, and the records' ``workers`` is what the registered code writes, 1 for a fit.
+
 The span defaults to the main set, :data:`gcpsig.config.MAIN_SET` (2000–2015 since amendment
 2026-11-15); ``--first`` and ``--last`` set another for a dry run, which a real or clone run refuses.
 
@@ -76,6 +85,7 @@ the main set's files after K: only that the clone's scan was recorded before the
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import sys
 from collections.abc import Sequence
@@ -83,8 +93,11 @@ from datetime import date, datetime, timezone
 from pathlib import Path
 
 from gcpsig.acquisition.phase1_run import Phase1HoldError
+from gcpsig.anomaly import scan as scan_module
 from gcpsig.anomaly.enrichment import STRUCTURE_Q_BAND
 from gcpsig.config import MAIN_SET
+from gcpsig.controls.many_core_archive import clone_on_many_cores
+from gcpsig.controls.many_core_scan import fit_on_many_cores, windows_by_day
 from gcpsig.controls.phase4_fields import ControlGrid
 from gcpsig.controls.phase4_run import (
     CLONE_VERDICT_FILE,
@@ -134,13 +147,16 @@ def _grid(first: str, last: str) -> ControlGrid:
 def cmd_clone(args: argparse.Namespace) -> int:
     """Clone the main set's daily files, clean the clone, and label its cleaned directory."""
     commit = _start()
-    doc = build_main_set_clone(
-        Path(args.raw),
-        Path(args.clone),
-        Path(args.archive),
-        git_head=commit,
-        before_record=lambda: _end_check(commit),
-    )
+    with clone_on_many_cores(args.workers) as pools:
+        doc = build_main_set_clone(
+            Path(args.raw),
+            Path(args.clone),
+            Path(args.archive),
+            git_head=commit,
+            before_record=lambda: _end_check(commit),
+        )
+    for pool in pools:
+        print(pool.log())
     print(
         f"cloned {doc['n_files']} daily files of {doc['first_day']} to {doc['last_day']} "
         f"(replicate {doc['replicate']}): mean {doc['mean']}, chi2 {doc['chi2']} on "
@@ -164,17 +180,20 @@ def cmd_fit(args: argparse.Namespace) -> int:
     events, rejected = load_run_calendar(Path(args.calendar), synthetic_stand_in=stand_in)
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
-    doc = fit_run(
-        Path(args.archive),
-        out,
-        plan,
-        events,
-        rejected,
-        git_head=commit,
-        clone_archive=Path(args.clone_archive) if args.clone_archive else None,
-        phase1_verdict=Path(args.phase1_verdict) if args.phase1_verdict else None,
-        before_record=lambda: _end_check(commit),
-    )
+    with fit_on_many_cores(args.workers) as pools:
+        doc = fit_run(
+            Path(args.archive),
+            out,
+            plan,
+            events,
+            rejected,
+            git_head=commit,
+            clone_archive=Path(args.clone_archive) if args.clone_archive else None,
+            phase1_verdict=Path(args.phase1_verdict) if args.phase1_verdict else None,
+            before_record=lambda: _end_check(commit),
+        )
+    for pool in pools:
+        print(pool.log())
     print(
         f"fitted on {doc['n_holdout_signatures_fit']} of {doc['n_holdout']} holdout windows; "
         f"{len(plan.blocks())} scan blocks, array indices 0-{len(plan.blocks()) - 1}"
@@ -194,14 +213,18 @@ def cmd_blocks(args: argparse.Namespace) -> int:
 def cmd_scan(args: argparse.Namespace) -> int:
     """Scan one block's chunks not yet recorded, saving each as it finishes."""
     commit = _start()
-    doc = scan_block(
-        Path(args.archive),
-        Path(args.out),
-        args.index,
-        workers=args.workers,
-        git_head=commit,
-        before_record=lambda: _end_check(commit),
-    )
+    by_day = windows_by_day(args.workers, scan_module) if args.read_by_day else None
+    with by_day or contextlib.nullcontext() as reads:
+        doc = scan_block(
+            Path(args.archive),
+            Path(args.out),
+            args.index,
+            workers=args.workers,
+            git_head=commit,
+            before_record=lambda: _end_check(commit),
+        )
+    if reads is not None:
+        print(reads.log())
     print(f"block {args.index}: scanned chunks {doc['chunks_scanned']}")
     return 0
 
@@ -291,6 +314,12 @@ def _parser() -> argparse.ArgumentParser:
     k.add_argument("--raw", required=True, help="the main set's raw daily files")
     k.add_argument("--clone", required=True, help="a new directory for the clone's daily files")
     k.add_argument("--archive", required=True, help="a new directory for the cleaned clone")
+    k.add_argument(
+        "--workers",
+        type=int,
+        default=1,
+        help="processes to clone the days and clean the years on; the files are the same at any",
+    )
     k.set_defaults(fn=cmd_clone)
     f = sub.add_parser("fit")
     f.add_argument("--archive", required=True)
@@ -318,6 +347,12 @@ def _parser() -> argparse.ArgumentParser:
     f.add_argument("--last", default=MAIN_SET[1].isoformat())
     f.add_argument("--chunk-days", type=int, default=SCAN_CHUNK_DAYS)
     f.add_argument("--per-block", type=int, default=CHUNKS_PER_BLOCK)
+    f.add_argument(
+        "--workers",
+        type=int,
+        default=1,
+        help="processes to read the holdout's windows on; the fit is the same at any",
+    )
     f.set_defaults(fn=cmd_fit)
     b = sub.add_parser("blocks")
     b.add_argument("--out", required=True)
@@ -326,7 +361,12 @@ def _parser() -> argparse.ArgumentParser:
     s.add_argument("--index", type=int, required=True)
     s.add_argument("--archive", required=True)
     s.add_argument("--out", required=True)
-    s.add_argument("--workers", type=int, default=1)
+    s.add_argument("--workers", type=int, default=1, help="chunks scanned at once, a process each")
+    s.add_argument(
+        "--read-by-day",
+        action="store_true",
+        help="decode each day's rows once a process, not once a window; the scores are the same",
+    )
     s.set_defaults(fn=cmd_scan)
     c = sub.add_parser("compose")
     c.add_argument("--calendar", required=True)

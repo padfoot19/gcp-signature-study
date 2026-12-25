@@ -25,7 +25,8 @@ The assertions:
    run's chunked driver joined, and the code it reuses was moved off the anchor; four since
    2026-12-05, when §8's Phase-4 arms joined; six since 2026-12-06, when §7.8-D2's era check and
    its freeze joined, and the check's verdict was moved
-   out of ``era_uniformity``, which reaches the anchor through §9.4's harness), ``notebooks/``,
+   out of ``era_uniformity``, which reaches the anchor through §9.4's harness; eight since
+   2026-12-26, when the two that call Phase 4's steps on many processes joined), ``notebooks/``,
    and any directory added later (:func:`_quarantined_roots`), walk the transitive
    import graph and assert ``gcpsig.controls.anchor`` is
    unreachable. The transitive walk is
@@ -131,6 +132,8 @@ _MAIN_SET_MODULES_IN_CONTROLS = (
     _CONTROLS_DIR / "runners" / "phase4_anomaly_scan.py",  # Phase 4's main-set run
     _CONTROLS_DIR / "phase4_run.py",  # its chunked driver and the verdict's post-lock reading
     _CONTROLS_DIR / "phase4_arms.py",  # §8's out-of-bound and error-list arms of that run
+    _CONTROLS_DIR / "many_core_archive.py",  # the archives it reads, built on many processes
+    _CONTROLS_DIR / "many_core_scan.py",  # its fit and scan, on many processes
     _CONTROLS_DIR / "genuineness.py",  # §6.8.6's gate, read on the main-set rejection
     # §7.8-D2's era check on the main set: its verdict, and its freeze and replicates (2026-12-06)
     _CONTROLS_DIR / "runners" / "era_check.py",
