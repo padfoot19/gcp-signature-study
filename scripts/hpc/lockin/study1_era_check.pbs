@@ -53,27 +53,26 @@
 #     group the rule asks about (each costs its events x 200 x 2.97 s again; the whole main set
 #     merged is another 77). This block priced it at about 2,580 core-hours until 2026-12-10, from
 #     2026-11-14's 50 s a window, which does not reproduce.
-#     The place step builds the main set's index once before its workers start, single-threaded:
-#     at most about 1.2 h (5.2 s for 7 days at 65 eggs, re-timed 2026-12-10 on the idle
-#     workstation, docs/phase3_diagnostics.md 2026-12-10; 2026-11-14's 23 s, and the 5 h this block
-#     took from it, were read on a loaded machine).
-#   place's reservation: ONE task of 12 cores (TASKS=1, WORKERS=12): one index build, then about
-#     77 / 12 = 6.4 h of matching, about 7.6 h and 91 core-hours, of which the build idles 11 cores
-#     for at most 1.2 h. It ran as four tasks of 50 cores until 2026-12-10, each building the
-#     index again with 49 cores idle: about 320 core-hours for 77 of work at these figures (1,080 at
-#     the old ones), and Vanda debits ncpus x requested walltime at the start, 50 x 168 = 8,400
-#     core-hours a task held. A record is one placement, seeded by its group and replicate, so the
-#     split changes no record (tests/controls/runners/test_era_check_driver.py,
-#     test_the_freeze_is_the_same_whichever_tasks_draw_it).
+#     The place step builds the main set's index once before its workers start, a year to a process
+#     where WORKERS is over 1: 2 minutes on 70 processes for 5,844 synthetic days at the main set's
+#     size, measured 2026-12-26 (gcpsig.supervised.phase3.many_core.index_by_year). In one process
+#     it was at most about 1.2 h.
+#   place's reservation: ONE task of a whole node (TASKS=1, WORKERS=72): one index build, then about
+#     77 / 72 = 1.1 h of matching. It was one task of 12 cores, about 7.6 h, until 2026-12-26, and
+#     four tasks of 50, each building the index again, until 2026-12-10. A record is one placement,
+#     seeded by its group and replicate, so neither the split nor the index's build changes a record
+#     (tests/controls/runners/test_era_check_driver.py,
+#     test_the_freeze_is_the_same_whichever_tasks_draw_it and
+#     test_with_more_workers_the_index_is_built_by_year_and_the_freeze_is_the_same).
 #   run: Test A at B = 10,000 on each replicate, plus building its windows' features: unmeasured.
 #   Run the pilots first (PILOT=2 on two cores, at each of place and run) and size from their logs,
 #   which print each placement's and replicate's elapsed time.
 # MEMORY: unmeasured. The index over the main set's 5,844 days at about 65 eggs is about 4 GB
 #   (days x eggs x 86,400 bits; 3.44 GB packed for a synthetic index of 5,812 days, 2026-12-06),
-#   shared by the forked workers; size from the pilot's peak. place's 48 GB keeps the 4 GB a worker
+#   shared by the forked workers; size from the pilot's peak. place's 300 GB keeps the 4 GB a worker
 #   the header's 200 GB gives 50.
 # WALLTIME: 168 h for run, over-requested; a walltime kill loses nothing recorded, and a
-#   resubmitted task resumes. place: 30 h, about 4x its 7.6 h (Vanda debits the request; size
+#   resubmitted task resumes. place: 5 h, about 4x its 1.1 h (Vanda debits the request; size
 #   walltime to 3-4x the expected time); the pilot 6 h.
 #
 # PRECOMMIT_SHA is R's, set by editing this file at R (qsub -v cannot set it, the 2026-10-30 lesson).
@@ -86,7 +85,7 @@
 #   qsub -l select=1:ncpus=1:mem=8gb -l walltime=01:00:00 -v STEP=plan,$V "$J"
 #   qsub -l select=1:ncpus=1:mem=8gb -l walltime=04:00:00 -v STEP=cut,$V "$J"
 #   qsub -l select=1:ncpus=2:mem=16gb -l walltime=06:00:00 -v STEP=place,TASK=0,TASKS=1,WORKERS=2,PILOT=2,$V "$J"   # pilot
-#   qsub -l select=1:ncpus=12:mem=48gb -l walltime=30:00:00 -v STEP=place,TASK=0,TASKS=1,WORKERS=12,$V "$J"
+#   qsub -l select=1:ncpus=72:mem=300gb -l walltime=05:00:00 -v STEP=place,TASK=0,TASKS=1,WORKERS=72,$V "$J"
 #   qsub -l select=1:ncpus=1:mem=8gb -l walltime=01:00:00 -v STEP=merge,$V "$J"   # exit 4: place again
 #   (commit OUT/freeze.json as configs/era_freeze.json; the clone's HEAD must commit it)
 #   qsub -l select=1:ncpus=2:mem=16gb -v STEP=run,TASK=0,TASKS=1,WORKERS=2,PILOT=2,$V "$J"     # pilot

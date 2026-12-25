@@ -9,7 +9,8 @@ length of :func:`on_many_cores` alone, is:
 - ``build_window``, where Phase 5's window sources call it, by
   :meth:`gcpsig.paths.day_reader.DayReader.window`;
 - ``central_windows``, by itself with its windows read ahead (:func:`central_ahead`);
-- ``_summarise_window`` in ``run_phase5``, by its answers;
+- ``_summarise_window`` and ``gram_permutation_test`` in ``run_phase5``, by their answers: the
+  windows' summaries first, then its nine tests, a test to a process;
 - ``period_tiles``, by itself with each tile's triple and count of eggs left out read ahead
   (:func:`period_ahead`).
 
@@ -32,6 +33,7 @@ import numpy.typing as npt
 from gcpsig.acquisition._gcp_format import UNSYNCHRONISED_EGGS
 from gcpsig.eventset.match_ahead import matches_by_event
 from gcpsig.many_core import Ahead, ManyCore, bound, run_ahead
+from gcpsig.mmd.permutation import PermutationResult
 from gcpsig.network import inputs as inputs_module
 from gcpsig.network import phase5 as phase5_module
 from gcpsig.network import phase5_run as run_module
@@ -259,12 +261,27 @@ def period_ahead(
         )
 
 
+def _no_test(_x: Any, _y: Any, _gram: Any, B: int, **_: Any) -> PermutationResult:
+    """Return a test that rejects nothing, so the run goes on to its next test."""
+    return PermutationResult(observed=0.0, permutation_distribution=np.zeros(B), p_value=1.0, B=B)
+
+
 def phase5_ahead(pool: ManyCore, *args: Any, **options: Any) -> Phase5Result:
-    """Return ``run_phase5(...)``, each window's summary computed by the pool."""
+    """Return ``run_phase5(...)``, its windows' summaries and its tests computed by the pool.
+
+    The tests read the summaries, so theirs is the inner of two: while the summaries are noted the
+    run stops at the first thing it makes of them, before any test.
+    """
+
+    def tests_ahead() -> Phase5Result:
+        return run_ahead(
+            pool,
+            lambda: phase5_module.run_phase5(*args, **options),
+            [Ahead(phase5_module, "gram_permutation_test", _no_test)],
+        )
+
     return run_ahead(
-        pool,
-        lambda: phase5_module.run_phase5(*args, **options),
-        [Ahead(phase5_module, "_summarise_window", lambda *_: None)],
+        pool, tests_ahead, [Ahead(phase5_module, "_summarise_window", lambda *_: None)]
     )
 
 

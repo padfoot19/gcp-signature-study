@@ -91,11 +91,17 @@ def test_the_run_is_the_registered_one(
     assert set(want.refusals) == ({"error_list"} if case == "arm refused" else set())
     assert bool(want.primary.period_tiles_left_out) is (case == "primary short")
     assert bool(want.primary.events_left_out) is (case == "primary short")
-    # The answers were read, and none of these calls was made here (a refused arm notes none).
+    # The answers were read, and none of these calls was made here (a refused arm notes none). The
+    # summaries are read twice: once while the tests that read them are noted, once by the run.
     did: dict[str, int] = {}
     for t in pool.tallies[before:]:
-        assert t.noted == t.read and not t.in_place, t
-        did[t.function.rsplit(".", 1)[1]] = did.get(t.function.rsplit(".", 1)[1], 0) + t.read
+        name = t.function.rsplit(".", 1)[1]
+        assert t.read == t.noted * (2 if name == "_summarise_window" else 1), t
+        assert not t.in_place, t
+        did[name] = did.get(name, 0) + t.read
+    # Nine tests an arm: two kernels on each of three summaries, two joint tests and D2's.
+    arms_read = 3 if case == "arms read" else 2
+    assert did.pop("gram_permutation_test") == 9 * arms_read
     assert set(did) == {"_read_windows", "_read_tiles", "_summarise_window"}
     assert min(did.values()) > 0
 

@@ -123,6 +123,7 @@ from gcpsig.supervised.phase3.run import (
     headline_test_c,
     period_arm_name,
 )
+from gcpsig.supervised.tests_many_core import fits_ahead
 
 #: The exit status of a step the Phase-1 hold or the era check's hold refuses (the Phase-1
 #: driver's for an order refusal).
@@ -409,6 +410,7 @@ def main(argv: list[str] | None = None) -> int:
         unlike = _unlike_prepare(args.out, prepared, contrasts)
         if unlike is not None:
             sys.exit(f"refused: {unlike}")
+        fit = fits_ahead(pool, headline_test_c, [(c, config) for c in contrasts.values()])
         test_c_reads = {}
         for name, contrast in contrasts.items():
             block_docs = _blocks(args.out, name)
@@ -418,14 +420,14 @@ def main(argv: list[str] | None = None) -> int:
                     f"refused: {name} has no Test C blocks; every contrast prepare saved is composed "
                     "before the record is written"
                 )
-            observed = headline_test_c(contrast, config).full_signature_auc
+            observed = fit(contrast, config).full_signature_auc
             try:
                 test_c_reads[name] = rec.compose_label_permutation(
                     block_docs, contrast=contrast, observed_auc=observed, config=config
                 )
             except ValueError as refused:
                 sys.exit(f"refused: {name}: {refused}")
-        with on_many_cores(pool):
+        with on_many_cores(pool, fit=fit):
             body = run_phase3(
                 prepared,
                 config,

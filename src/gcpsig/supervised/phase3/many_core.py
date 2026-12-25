@@ -11,8 +11,11 @@ memory and for the length of :func:`on_many_cores` alone, is:
 - ``contrast_features``, by itself on one event at a time, joined (:func:`contrast_by_event`);
 - the period rule's ``_block`` and, in §6.8.6's gate, ``match_contrast``,
   ``prepare_period_blocks`` and ``integrity_metrics``, by their answers;
-- ``run_headline_test_d``, by itself with each perturbation's Test A read from the process that
-  ran it (:func:`test_d_by_perturbation`).
+- ``run_headline_test_d``, by itself with each perturbation's samples read from the process that
+  matched and built them (:func:`test_d_by_perturbation`);
+- Tests A and B, by themselves with their shuffles' statistics computed by the pool
+  (:mod:`gcpsig.supervised.tests_many_core`, which says how and what it replaces);
+- ``headline_test_c``, by its answers, where the job made the fits first.
 
 The archive index is built a year to a process (:func:`index_by_year`), and
 :func:`prepare_on_many_cores` runs the preparation with its §4.5 matches computed ahead, each
@@ -25,6 +28,7 @@ import contextlib
 import pickle
 import tempfile
 from collections.abc import Callable, Iterator, Mapping, Sequence
+from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from pathlib import Path
 from types import ModuleType
@@ -43,6 +47,7 @@ from gcpsig.paths.features import N_CHANNELS
 from gcpsig.paths.signature import truncated_signature_dim
 from gcpsig.paths.window import Window
 from gcpsig.supervised import period_rule as pr
+from gcpsig.supervised import test_a as test_a_module
 from gcpsig.supervised import test_d as test_d_module
 from gcpsig.supervised.phase3 import driver as driver_module
 from gcpsig.supervised.phase3 import features as features_module
@@ -54,6 +59,7 @@ from gcpsig.supervised.phase3.features import ContrastFeatures
 from gcpsig.supervised.phase3.period import PeriodBlocks
 from gcpsig.supervised.test_a import TestAResult
 from gcpsig.supervised.test_d import PERTURBATION_LABELS, TestDResult, perturbation_spec
+from gcpsig.supervised.tests_many_core import tests_on_many_cores
 
 #: This process's reader of each archive it has read.
 _READERS: dict[Path, DayReader] = {}
@@ -278,17 +284,30 @@ def contrast_by_event(
 
 
 class _HasRunError(Exception):
-    """A process has run the one Test A it was asked for."""
+    """A process has reached what it was asked for."""
+
+
+@dataclass(frozen=True)
+class _Perturbed:
+    """One perturbation's Test A up to its permutation test, as a process left it."""
+
+    #: The φ-weighted samples and settings its Test A's core was called with.
+    samples: tuple[Any, Any]
+    options: dict[str, Any]
+    #: The settings ``_run_one_test_a`` was called with.
+    settings: dict[str, Any]
+    #: The events the perturbation left out and why, and its baseline counts.
+    excluded: dict[int, Any]
+    counts: dict[int, int]
 
 
 def _one_perturbation(
     label: str | None, args: tuple[Any, ...], options: dict[str, Any]
-) -> tuple[TestAResult, dict[str, Any], dict[int, Any], dict[int, int]]:
-    """Run the registered Test D as far as one perturbation's Test A, and return that.
+) -> _Perturbed:
+    """Run the registered Test D as far as one perturbation's permutation test.
 
     ``None`` is the unperturbed run. The other runs before it are passed over, each reading the
-    headline's result, so nothing of theirs is computed. Returned with the result are the settings
-    its Test A was run at, the events the perturbation left out and why, and its baseline counts.
+    headline's result, so nothing of theirs is computed.
     """
     match_registered = test_d_module._match_registered
     admit = test_d_module._admit_perturbed
@@ -311,26 +330,31 @@ def _one_perturbation(
         if baselines is None:
             headline: TestAResult = options["headline"]
             return headline
-        left["result"] = test_a(windows, baselines, **settings)
         left["settings"] = settings
+        return test_a(windows, baselines, **settings)
+
+    def as_far_as_here(x: Any, y: Any, **core: Any) -> TestAResult:
+        left["samples"], left["options"] = (x, y), core
         raise _HasRunError
 
     with (
         bound(test_d_module, "_match_registered", registered_only),
         bound(test_d_module, "_admit_perturbed", one_only),
         bound(test_d_module, "_run_one_test_a", test_a_once),
+        bound(test_a_module, "_test_a_from_scaled_features", as_far_as_here),
         contextlib.suppress(_HasRunError),
     ):
         run_module.run_headline_test_d(*args, **options)
-    return left["result"], left["settings"], left["excluded"], left["counts"]
+    return _Perturbed(**left)
 
 
 def test_d_by_perturbation(pool: ManyCore, *args: Any, **options: Any) -> TestDResult:
-    """Return ``run_headline_test_d(...)``, each of its thirteen Test A's run in a process.
+    """Return ``run_headline_test_d(...)``, each of its thirteen matches made in a process.
 
     Each perturbation matches from a pool and a stream of its own, so the thirteen do not depend
-    on one another. The registered function then runs whole, reading each Test A's result where it
-    would have run it, at the same settings; one whose process raised it runs itself.
+    on one another. The registered function then runs whole. Where it would match and build a
+    perturbation's samples and run Test A on them, Test A's registered core runs here on the
+    samples a process built, at the same settings; one whose process raised it runs itself.
     """
     if not pool.on:
         return run_module.run_headline_test_d(*args, **options)
@@ -354,15 +378,14 @@ def test_d_by_perturbation(pool: ManyCore, *args: Any, **options: Any) -> TestDR
         answer = answers[by_spec[(kind, magnitude)]]
         if answer is None:
             return admit(windows, factory, kind, magnitude, tau)
-        return windows, answer, answer[2], answer[3]
+        return windows, answer, answer.excluded, answer.counts
 
     def result(windows: Any, baselines: Any, **settings: Any) -> TestAResult:
-        if not isinstance(baselines, tuple):
+        if not isinstance(baselines, _Perturbed):
             return test_a(windows, baselines, **settings)
-        if baselines[1] != settings:
-            raise RuntimeError("a perturbation's Test A was run at other settings than this run's")
-        value: TestAResult = baselines[0]
-        return value
+        if baselines.settings != settings:
+            raise RuntimeError("a perturbation's samples were built at other settings than these")
+        return test_a_module._test_a_from_scaled_features(*baselines.samples, **baselines.options)
 
     with (
         bound(test_d_module, "_match_registered", registered_windows),
@@ -463,12 +486,17 @@ _NO_TEST = _NoTest()
 
 
 @contextlib.contextmanager
-def on_many_cores(pool: ManyCore) -> Iterator[None]:
+def on_many_cores(pool: ManyCore, *, fit: Callable[..., Any] | None = None) -> Iterator[None]:
     """Let Phase 3's run make its costly calls on ``pool``, inside the block.
 
-    With one worker nothing is replaced, and the run is the registered one.
+    ``fit`` is ``headline_test_c`` with its fits already made
+    (:func:`gcpsig.supervised.tests_many_core.fits_ahead`), which the run then reads. With one
+    worker nothing is replaced, and the run is the registered one.
     """
     with contextlib.ExitStack() as held:
+        if pool.on and fit is not None:
+            held.enter_context(bound(driver_module, "headline_test_c", fit))
+        held.enter_context(tests_on_many_cores(pool))
         for module, name, value in _pooled(pool) if pool.on else ():
             held.enter_context(bound(module, name, value))
         yield

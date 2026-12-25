@@ -20,7 +20,6 @@ from gcpsig.alternatives import timing_archive as ta
 from gcpsig.alternatives.egghosts import Period, family_of
 from gcpsig.many_core import ManyCore
 from gcpsig.mmd.permutation import permutation_test
-from gcpsig.mmd.statistic import linear_mmd_squared
 from gcpsig.network.many_core import tiles_ahead
 from tests.alternatives.test_battery_run_driver import (  # noqa: F401 -- two fixtures, by name
     _argv,
@@ -35,7 +34,7 @@ WORKERS = int(os.environ.get("GCPSIG_TEST_WORKERS", "3"))
 
 #: What each rule's run asks the pool for, by the function's name.
 ASKED = {
-    "central": {"_window", "stack_features", "family_contrasts", "_share_of_values", "_over_tiles"},
+    "central": {"_window", "stack_features", "family_contrasts", "share_of_values", "_over_tiles"},
     "period": {"_window", "_over_tiles", "_read_windows"},
 }
 
@@ -123,39 +122,6 @@ class TestTheTiles:
             )
             with pytest.raises(RuntimeError, match="other arguments"):
                 answered(None, lookup, tau=5)
-
-
-def _off_in_one_value(x: Any, y: Any) -> float:
-    return linear_mmd_squared(x, y) + 1.0
-
-
-def _never(_x: Any, _y: Any) -> float:
-    return float("nan")
-
-
-class TestThePermutations:
-    """§6.9.4's test: its shuffles run here, its values come from the pool."""
-
-    @pytest.mark.parametrize("statistic", [linear_mmd_squared, ta._rbf_statistic])
-    def test_every_value_and_the_p_are_the_registered_test_s(self, statistic: Any) -> None:
-        rng = np.random.default_rng(5)
-        x, y = rng.normal(size=(9, 3)), rng.normal(size=(40, 3)) + 0.2
-        want = permutation_test(x, y, statistic, 200, seed=11)
-        with ManyCore(WORKERS) as pool:
-            got = mc.permutations_ahead(pool, x, y, statistic, 200, seed=11)
-            changed = mc.permutations_ahead(pool, x, y, _off_in_one_value, 200, seed=11)
-        assert (got.observed, got.p_value, got.B) == (want.observed, want.p_value, want.B)
-        assert got.permutation_distribution.tobytes() == want.permutation_distribution.tobytes()
-        # A statistic that differs gives values that differ: the pool's are what is read.
-        assert changed.permutation_distribution.tobytes() != want.permutation_distribution.tobytes()
-
-    def test_it_raises_what_the_registered_test_raises(self) -> None:
-        x = np.zeros((4, 2))
-        for statistic, b in ((_never, 5), (linear_mmd_squared, 0)):
-            with pytest.raises(ValueError):
-                permutation_test(x, x, statistic, b, seed=1)
-            with ManyCore(WORKERS) as pool, pytest.raises(ValueError):
-                mc.permutations_ahead(pool, x, x, statistic, b, seed=1)
 
 
 def test_one_worker_replaces_nothing() -> None:
