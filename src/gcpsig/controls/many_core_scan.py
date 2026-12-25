@@ -39,11 +39,11 @@ from functools import partial
 from multiprocessing.sharedctypes import SynchronizedArray
 from pathlib import Path
 from types import ModuleType
-from typing import Any
+from typing import Any, Final
 
 from gcpsig.anomaly import scan as scan_module
 from gcpsig.anomaly.scan import HoldoutFit, ScoredWindow, Unscored, WindowFeatures
-from gcpsig.many_core import ManyCore, Tally, bound, left_to_the_run
+from gcpsig.many_core import ManyCore, Tally, UnlikeRegisteredError, bound, left_to_the_run
 from gcpsig.paths.day_reader import DayReader
 from gcpsig.paths.window import Window
 
@@ -95,6 +95,37 @@ class DayReads:
             f"{processes} process(es) read {cut} windows from {decoded} row groups decoded, and "
             f"{left} by build_window; {checked} of those cut were built by it too, the same"
         )
+
+
+#: In a run's directory: the difference that stopped it (:func:`stopped_for_good`).
+DIFFERS_FILE: Final[str] = "READER_DIFFERS.txt"
+
+
+@contextlib.contextmanager
+def stopped_for_good(out: Path | None) -> Iterator[None]:
+    """Let no step of a run follow one that a reader's difference stopped.
+
+    A scan saves each chunk as it ends, and its next submission does only those missing, so the
+    chunks a wrong reader had already written would stand. The difference is written into the
+    run's directory, and every later step there is refused. ``None`` guards nothing.
+
+    Raises
+    ------
+    UnlikeRegisteredError
+        If the directory holds the file, or as the step.
+    """
+    marker = None if out is None else out / DIFFERS_FILE
+    if marker is not None and marker.exists():
+        raise UnlikeRegisteredError(
+            f"this run was stopped, {marker} says why: {marker.read_text()}"
+        )
+    try:
+        yield
+    except UnlikeRegisteredError as unlike:
+        if marker is not None:
+            marker.parent.mkdir(parents=True, exist_ok=True)
+            marker.write_text(f"{unlike}\n", encoding="utf-8")
+        raise
 
 
 #: Each archive's reader, by the process that opened it.

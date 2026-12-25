@@ -78,7 +78,7 @@ from pathlib import Path
 import gcpsig.controls.phase4_arms as phase4_arms
 from gcpsig.acquisition.phase1_run import Phase1HoldError
 from gcpsig.anomaly.enrichment import AGGREGATE_P_THRESHOLD
-from gcpsig.controls.many_core_scan import fit_on_many_cores, windows_by_day
+from gcpsig.controls.many_core_scan import fit_on_many_cores, stopped_for_good, windows_by_day
 from gcpsig.controls.phase4_arms import (
     ARM_REFUSAL_FILE,
     ARM_VERDICT_FILE,
@@ -255,8 +255,10 @@ def _parser() -> argparse.ArgumentParser:
 def main(argv: Sequence[str] | None = None) -> int:
     """Parse arguments and run one step; the hold exits 3, §8's refusal 4, any other refusal 1."""
     args = _parser().parse_args(argv)
+    run = Path(args.out) if args.fn in (cmd_fit, cmd_scan, cmd_compose) else None
     try:
-        return int(args.fn(args))
+        with stopped_for_good(run):
+            return int(args.fn(args))
     except Phase1HoldError as held:
         print(f"refused by the Phase-1 hold: {held}", file=sys.stderr)
         raise SystemExit(ORDER_REFUSED) from None

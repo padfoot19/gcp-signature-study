@@ -11,14 +11,18 @@ is not the plain grid this module assumes (two rows for one egg and second, a ti
 whole second, a row group with no time range, no egg reporting, a window reaching into a second
 year), it calls ``build_window`` itself.
 
-**It is checked in every run, on that run's archive.** The first window a reader cuts and every
-hundredth after it are built by ``build_window`` too, and a difference in any byte stops the run
-(:class:`~gcpsig.many_core.UnlikeRegisteredError`), whichever process met it. So it changes how
-long a window takes and nothing else (``docs/optimization_ledger.md``).
+**It is checked in every run, on that run's archive.** The first window a reader cuts, and about
+one in a hundred of the others, are built by ``build_window`` too, and a difference in any byte
+stops the run (:class:`~gcpsig.many_core.UnlikeRegisteredError`), whichever process met it. Which
+of the others are checked depends on a window's start and length alone, so a run made again checks
+them again. An error in here is not the caller's: ``build_window`` is asked, and gives its window
+or its own error. So this module changes how long a window takes and nothing else
+(``docs/optimization_ledger.md``).
 """
 
 from __future__ import annotations
 
+import zlib
 from collections import OrderedDict
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -40,8 +44,14 @@ _COLUMNS: Final[tuple[str, ...]] = ("timestamp", "egg_id", "trial_sum", "out_of_
 #: A row group spanning more seconds than this is not held as a grid: a day's rows are the most
 #: the cleaning writes to one (:mod:`gcpsig.acquisition.clean` writes a table a day).
 _LONGEST: Final[int] = 86_400
-#: One window in this many is built by ``build_window`` too, the first among them.
+#: One window in about this many is built by ``build_window`` too.
 _CHECK_EVERY: Final[int] = 100
+
+
+def _is_checked(t_start: datetime, duration_seconds: int) -> bool:
+    """Whether a window is one of those checked whichever reader cuts it."""
+    name = f"{int(t_start.timestamp())} {duration_seconds}"
+    return zlib.crc32(name.encode()) % _CHECK_EVERY == 0
 
 
 def _same(a: Window, b: Window) -> bool:
@@ -168,21 +178,32 @@ class DayReader:
         """
         if self._unlike is not None:
             raise UnlikeRegisteredError(self._unlike)
-        cut = self._cut(t_start, duration_seconds, excluded_eggs)
+        try:
+            cut = self._cut(t_start, duration_seconds, excluded_eggs)
+        except Exception:  # build_window gives the window, or raises what it raises
+            cut = None
         if cut is None:
             self.fell_back += 1
             return build_window(self._dir, t_start, duration_seconds, excluded_eggs=excluded_eggs)
         self.cut += 1
-        if (self.cut - 1) % _CHECK_EVERY == 0:
+        if self.cut == 1 or _is_checked(t_start, duration_seconds):
             self.checked += 1
-            whole = build_window(self._dir, t_start, duration_seconds, excluded_eggs=excluded_eggs)
-            if not _same(cut, whole):
-                self._unlike = (
-                    f"the window of {duration_seconds} s from {t_start.isoformat()} cut from its "
-                    "day is not the one build_window reads"
-                )
-                raise UnlikeRegisteredError(self._unlike)
+            self._check(cut, t_start, duration_seconds, excluded_eggs)
         return cut
+
+    def _check(
+        self, cut: Window, t_start: datetime, duration_seconds: int, excluded_eggs: frozenset[int]
+    ) -> None:
+        """Raise, now and at every later call, unless ``build_window`` gives this window."""
+        named = f"the window of {duration_seconds} s from {t_start.isoformat()}"
+        try:
+            whole = build_window(self._dir, t_start, duration_seconds, excluded_eggs=excluded_eggs)
+        except Exception as refused:
+            self._unlike = f"{named} was cut from its day, and build_window refuses it: {refused}"
+            raise UnlikeRegisteredError(self._unlike) from refused
+        if not _same(cut, whole):
+            self._unlike = f"{named} cut from its day is not the one build_window reads"
+            raise UnlikeRegisteredError(self._unlike)
 
     def _cut(
         self, t_start: datetime, duration_seconds: int, excluded_eggs: frozenset[int]

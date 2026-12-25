@@ -153,7 +153,7 @@ def test_eggs_that_begin_in_descending_order_are_left_to_build_window(
 def test_one_plain_window_in_a_hundred_is_built_by_build_window_too(
     archive: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The first, the 101st and the 201st; the others call it for nothing."""
+    """The reader's first, and the same ones of the rest whichever reader cuts them."""
     built: list[datetime] = []
 
     def counted(directory: Path, start: datetime, seconds: int, **options: Any) -> Window:
@@ -161,12 +161,44 @@ def test_one_plain_window_in_a_hundred_is_built_by_build_window_too(
         return build_window(directory, start, seconds, **options)
 
     monkeypatch.setattr(reader_module, "build_window", counted)
+    starts = [START + timedelta(seconds=60 * i) for i in range(1, 1_201)]
+    checks = []
+    for first in (0, 7):
+        built.clear()
+        reader = DayReader(archive)
+        for start in starts[first:]:
+            reader.window(start, 60)
+        assert built[0] == starts[first] and built == sorted(built)
+        assert (reader.checked, reader.fell_back) == (len(built), 0)
+        checks.append(built[1:])
+    assert checks[0] == checks[1] and 4 <= len(checks[0]) <= 24
+
+
+def test_an_error_of_its_own_is_not_the_callers(
+    archive: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def broken(*_: Any) -> None:
+        raise ValueError("the reader's own")
+
+    monkeypatch.setattr(DayReader, "_cut", broken)
     reader = DayReader(archive)
-    starts = [START + timedelta(seconds=60 * i) for i in range(201)]
-    for start in starts:
-        reader.window(start, 60)
-    assert built == [starts[0], starts[100], starts[200]]
-    assert (reader.cut, reader.checked, reader.fell_back) == (201, 3, 0)
+    assert _same(build_window(archive, START, 60), reader.window(START, 60))
+    assert (reader.cut, reader.fell_back) == (0, 1)
+    with pytest.raises(FileNotFoundError):
+        reader.window(datetime(2011, 3, 1, tzinfo=UTC), 60)
+
+
+def test_a_window_build_window_refuses_stops_the_reader(
+    archive: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def refuses(*_: Any, **__: Any) -> Any:
+        raise ValueError("refused")
+
+    monkeypatch.setattr(reader_module, "build_window", refuses)
+    reader = DayReader(archive)
+    for start in (START, START + timedelta(hours=1)):
+        with pytest.raises(UnlikeRegisteredError):
+            reader.window(start, 60)
 
 
 def _by_column(window: Window) -> Window:

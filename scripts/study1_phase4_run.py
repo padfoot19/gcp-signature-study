@@ -97,7 +97,7 @@ from gcpsig.anomaly import scan as scan_module
 from gcpsig.anomaly.enrichment import STRUCTURE_Q_BAND
 from gcpsig.config import MAIN_SET
 from gcpsig.controls.many_core_archive import clone_on_many_cores
-from gcpsig.controls.many_core_scan import fit_on_many_cores, windows_by_day
+from gcpsig.controls.many_core_scan import fit_on_many_cores, stopped_for_good, windows_by_day
 from gcpsig.controls.phase4_fields import ControlGrid
 from gcpsig.controls.phase4_run import (
     CLONE_VERDICT_FILE,
@@ -385,8 +385,10 @@ def _parser() -> argparse.ArgumentParser:
 def main(argv: Sequence[str] | None = None) -> int:
     """Parse arguments and run one step; the Phase-1 hold's refusal exits 3, any other 1."""
     args = _parser().parse_args(argv)
+    run = Path(args.out) if args.fn in (cmd_fit, cmd_scan, cmd_compose) else None
     try:
-        return int(args.fn(args))
+        with stopped_for_good(run):
+            return int(args.fn(args))
     except Phase1HoldError as held:
         print(f"refused by the Phase-1 hold: {held}", file=sys.stderr)
         raise SystemExit(ORDER_REFUSED) from None

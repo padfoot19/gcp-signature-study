@@ -2,7 +2,7 @@
 
 The Lock-in clause as amended 2026-12-26: the clone is built again at the new calibration commit
 K, and its files are compared with those the earlier registration commit's code built, by their
-hashes alone. This script compares both directories of a build, the clone's daily files and its
+hashes alone, the two builds' labels without the commit and paths they name. This script compares both directories of a build, the clone's daily files and its
 cleaned archive (:mod:`gcpsig.controls.clone_rebuild`), writes the result to ``--out``, and exits 0
 where every file is the same. It exits 4 where any differs: the steps after K stop there, and the
 difference is reported.

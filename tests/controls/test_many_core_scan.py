@@ -62,6 +62,10 @@ OF_THE_RUN = ("started", "wall_s", "peak_rss_self_gb", "peak_rss_worker_gb")
 def _one_thread(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("OMP_NUM_THREADS", "1")
     monkeypatch.setenv("OPENBLAS_NUM_THREADS", "1")
+    _known_commit(monkeypatch)
+
+
+def _known_commit(monkeypatch: pytest.MonkeyPatch) -> None:
     for driver in (drv, adrv):
         monkeypatch.setattr(driver, "start_state", lambda _driver: HEAD)
         monkeypatch.setattr(driver, "unmoved", lambda _commit, _driver: None)
@@ -189,8 +193,8 @@ def test_the_fit_and_the_scan_are_the_registered_ones(
     }
     assert (processes, cut + left, left) == (2, 517, len(apart - held))
     assert decoded == 2
-    # Each process reads one day and checks its first window and every hundredth after it.
-    assert 5 <= numbers(CHECKED, printed)[0] <= 7
+    # Each process checks its first window, and about one in a hundred of the others.
+    assert 2 <= numbers(CHECKED, printed)[0] <= 20
 
 
 def test_a_reader_that_is_not_the_registered_one_stops_the_scan(
@@ -206,10 +210,24 @@ def test_a_reader_that_is_not_the_registered_one_stops_the_scan(
     monkeypatch.setattr(DayReader, "_cut", wrong)
     assert dry.scan("--workers", "2", "--read-by-day") != 0
     assert not (dry.out / "rep00/block_00.json").exists()
-    for extra in ((), ("--workers", "2")):  # read as registered, the same scan runs
-        assert dry.scan(*extra) == 0
-        shutil.rmtree(dry.out)
-        assert dry.fit() == 0
+    # The run stays stopped, its reader right again or not asked, until its directory is another.
+    monkeypatch.undo()
+    monkeypatch.setenv("OMP_NUM_THREADS", "1")
+    monkeypatch.setenv("OPENBLAS_NUM_THREADS", "1")
+    _known_commit(monkeypatch)
+    calendar = ["--calendar", str(dry.calendar), "--out", str(dry.out)]
+    again = dry.scan("--workers", "2", "--read-by-day"), dry.scan()
+    for refused in (*again, step(drv.main, ["compose", *calendar])):
+        assert mcs.DIFFERS_FILE in str(refused)
+    assert step(drv.main, ["status", "--out", str(dry.out)]) == 0
+    (dry.out / mcs.DIFFERS_FILE).unlink()
+    assert dry.scan() == 0
+
+
+def test_an_arm_that_a_difference_stopped_stays_stopped(tmp_path: Path) -> None:
+    (tmp_path / mcs.DIFFERS_FILE).write_text("the window of 900 s from 2000-12-31\n")
+    scan = ["scan", "--index", "0", "--archive", str(tmp_path), "--out", str(tmp_path)]
+    assert mcs.DIFFERS_FILE in str(step(adrv.main, scan))
 
 
 def test_a_window_that_raises_raises_in_its_own_place(dry: DryRun) -> None:

@@ -1,7 +1,7 @@
-"""Two builds of the clone are the same when every file but their labels is, byte for byte.
+"""Two builds of the clone are the same when every file is, and their labels but for the paths.
 
-The builds are the Phase-4 driver's clone step on made-up daily files, so the files compared, the
-label left out among them, are those the main set's builds hold.
+The builds are the Phase-4 driver's clone step on made-up daily files, so the files compared, and
+the labels, are those the main set's builds hold.
 """
 
 from __future__ import annotations
@@ -62,11 +62,11 @@ def compare(builds: Builds) -> tuple[int, dict[str, Any]]:
 
 def test_two_builds_of_one_clone_are_the_same(builds: Builds) -> None:
     labels = [(Path(b[1]) / CLONE_MARKER_NAME).read_bytes() for b in builds[:2]]
-    assert labels[0] != labels[1], "the labels name their paths, and are left out for it"
+    assert labels[0] != labels[1], "the labels name their paths, which are not compared"
     code, record = compare(builds)
     assert (code, record["same"]) == (0, True)
-    # Four days; two years' parquet and their sidecars.
-    assert [record[k]["n_same"] for k in ("daily_files", "cleaned_archive")] == [4, 4]
+    # Four days and a label; two years' parquet, their sidecars and a label.
+    assert [record[k]["n_same"] for k in ("daily_files", "cleaned_archive")] == [5, 5]
 
 
 def _last_byte(path: Path) -> None:
@@ -97,6 +97,25 @@ def test_one_file_that_is_not_the_same_stops_the_steps(
     assert (code, record["same"]) == (drv.DIFFERS, False)
     found = record[("daily_files", "cleaned_archive")[which]]
     assert {k for k, v in found.items() if k != "n_same" and v} == {said}
+
+
+def _relabel(directory: str, change: Callable[[dict[str, Any]], object]) -> None:
+    marker = Path(directory) / CLONE_MARKER_NAME
+    label = json.loads(marker.read_text())
+    change(label)
+    marker.write_text(json.dumps(label))
+
+
+def test_builds_from_other_files_or_unfinished_are_not_the_same(builds: Builds) -> None:
+    """The clone keeps no value of a real file, so only the label tells which file it was."""
+    _relabel(builds[1][0], lambda label: label.update(source_directory="/elsewhere"))
+    assert compare(builds)[0] == 0
+    _relabel(builds[1][0], lambda label: label["files"][0].update(source_sha256="0" * 64))
+    code, record = compare(builds)
+    assert code == drv.DIFFERS and record["daily_files"]["different"] == [CLONE_MARKER_NAME]
+    _relabel(builds[0][1], lambda label: label.update(complete=False))
+    with pytest.raises(SystemExit):
+        compare(builds)
 
 
 def test_it_refuses_what_is_no_second_build(builds: Builds) -> None:
