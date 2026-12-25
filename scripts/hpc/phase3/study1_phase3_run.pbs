@@ -1,21 +1,21 @@
 #!/bin/bash
 #PBS -N s1phase3
 #PBS -P personal-e1353371
-#PBS -l select=1:ncpus=1:mem=32gb
+#PBS -l select=1:ncpus=72:mem=300gb
 #PBS -l walltime=24:00:00
 #PBS -j oe
 #
 # Study 1's Phase 3 on the cleaned archive (scripts/study1_phase3_run.py; the driver's design note,
 # docs/preregistration_design_notes.md 2026-11-14). Runs after K, from a clone pinned at the
 # registration commit R. Three submissions, in order, from $OUT with this file copied there:
-#   qsub -l walltime=168:00:00 -v STEP=prepare,KIND=real,PHASE1_VERDICT=<P1OUT>/phase1_reproduction.json,ERA_VERDICT=<ERAOUT>/era_check.json <this file>
-#   qsub -J 0-99 -v STEP=test-c-block,CONTRAST=<name> <this file>   once for every contrast prepare
+#   qsub -v STEP=prepare,KIND=real,PHASE1_VERDICT=<P1OUT>/phase1_reproduction.json,ERA_VERDICT=<ERAOUT>/era_check.json <this file>
+#   STEP=test-c-block, 100 blocks (packed as below) for every contrast prepare
 #     saved, as $OUT/contrasts/fingerprints.json lists them: primary and period (the headline's two
 #     readings), and for each of §8's arms that ran (neither not run nor refused) the arm and its
 #     period reading: out_of_bound_excluded and period_out_of_bound_excluded; error_list and
 #     period_error_list where ERROR_LIST was given. record refuses, writing nothing, while any of
 #     them has no blocks (round 1, K1: the record is written once).
-#   qsub -l walltime=168:00:00 -v STEP=record,KIND=real,PHASE1_VERDICT=<P1OUT>/phase1_reproduction.json,ERA_VERDICT=<ERAOUT>/era_check.json <this file>
+#   qsub -v STEP=record,KIND=real,PHASE1_VERDICT=<P1OUT>/phase1_reproduction.json,ERA_VERDICT=<ERAOUT>/era_check.json <this file>
 # THE PHASE-1 HOLD (proposal_v2.tex, Phase 1: "On failure: a Phase 1 hold"): prepare and record read
 # the archive, and a real run (KIND=real) is refused before it reads a file unless PHASE1_VERDICT
 # is the Phase-1 verdict, reproduced at this commit, on an archive covering the main set
@@ -29,20 +29,21 @@
 # commits; the driver holds the run (exit 3) on a missing or invalid one, and applies the
 # era-augmented match when it adopts it. The job refuses an unset or empty ERA_VERDICT for a real
 # run, and any ERA_VERDICT for a dry run, before the interpreter runs.
-# Each Test C block is 100 nested 5 x 5 CVs, single-threaded, about 8-13 core-hours on Atlas
-# (300-470 s a permutation). Priced 2026-11-14 (docs/phase3_diagnostics.md): §4.5's matcher takes
-# about 50 s a window, so prepare (five contrasts, plus the index, at most about 5 h) runs about
-# 36 h and record (prepare again, then Test D's twelve contrasts) about 4.5 days single-threaded,
-# priced before the 2015 fold (about 7% more now). The owner chose on 2026-11-28 to run them as
-# built with -l walltime=168:00:00, as above; record still prepares again rather than reading
-# prepare's state, since only Test C's contrasts are saved. That pricing left out record's
-# §6.8.6 genuineness gate (phase3/gate.py), which re-matches one T = 900 contrast for each of
-# about 90 leave-outs and rebuilds its features: about 90 x 6.3 h = 570 h of matching at the
-# 2026-11-14 price, which no 168 h walltime holds. Since 2026-12-06 (the matcher reads only a
-# window's own bytes) a T = 900 contrast of 465 events matches in about 11 minutes, so the gate's
-# matching is about 17 h and the rest of record's matching about 3.3 h; the gate's feature
-# rebuilds are unpriced (round 1, claims C2). The 24 h here fits a Test C block. Memory is
-# unmeasured at archive scale: 32 GB is a placeholder to replace from prepare's peak.
+# COST (measured 2026-12-26 on one 72-core Vanda node, on made-up archives of the main set's days
+# and events with 25 and with 65 eggs a day; docs/phase3_diagnostics.md, that date): the index and
+# prepare 11 and 17 min; record, which prepares again, about 3.5 h at 25 eggs, 87 min of it Test A's
+# 24 cells. In one process record would take about ten days. The 65-egg trial held 154 GB. The
+# record is the same at any WORKERS; an unused walltime costs nothing.
+# TEST C'S BLOCKS stay one core each: 100 nested 5 x 5 CVs in the registered order of draws. Pack
+# them, a contrast to a node: indices 0 to 99 in one line of PACK_FILE, 72 at a time, with
+# scripts/hpc/pack_parallel.pbs (its -P and -q overridden on Vanda):
+#   qsub -P CFP05-SF-180 -q auto -l select=1:ncpus=72:mem=300gb -l walltime=24:00:00 -N s1p3c_<name> \
+#     -v PACKER=<copy>/pack_parallel.sh,TASK_SCRIPT=<this file>,PACK_FILE=<file>,LOGDIR=<dir>,\
+#        STEP=test-c-block,CONTRAST=<name>,REPO=$REPO,OUT=$OUT,PROCESSED=$PROCESSED,REGISTRY=$REGISTRY \
+#     <copy>/pack_parallel.pbs
+# OUT is passed: a packed task's working directory is not the one it was submitted from. A block of
+# a central contrast took 4.8 h and of a period contrast 3.1 h with 72 at once (Vanda 1844126,
+# 2026-12-26; 8 to 13 h on Atlas, 2026-11-14), so a contrast is two rounds of blocks, 6 to 10 h.
 #
 # PRECOMMIT_SHA is R's, set by editing this file at R (qsub -v cannot set it, the 2026-10-30
 # lesson). Until then the job refuses to run. The values are K's configs/registered.yaml in the

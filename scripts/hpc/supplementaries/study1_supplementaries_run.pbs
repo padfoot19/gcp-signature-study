@@ -33,11 +33,11 @@
 # missing or invalid one, and matches both rebuilds within each event's frozen epoch when it adopts
 # the era match. The job refuses an unset or empty ERA_VERDICT for a real run, and any ERA_VERDICT
 # for a dry run, before the interpreter runs.
-# COST (measured 2026-12-26 on one 72-core Vanda node, on a made-up archive of the main set's days
-# and events; docs/phase3_diagnostics.md, that date): the index and both matches under 15 min, A2's
-# scan 20 s, A1's central half 3 min and, where Phase 5's period reading carried, A1's period half
-# about 55 min (scaled from 18,918 of its 107,568 tiles, timed whole). In one process, with eight
-# for the period half, it was priced at 97 to 154 h on Vanda (the same file, 2026-12-04 and
+# COST (measured 2026-12-26 on one 72-core Vanda node, on made-up archives of the main set's days
+# and events with 25 and with 65 eggs a day; docs/phase3_diagnostics.md, that date): the index and
+# both matches under 15 and 17 min, A2's scan under 30 s, A1's central half 3 and 8 min and, where
+# Phase 5's period reading carried, A1's period half about 55 min and 2.7 h (each scaled from a
+# sixth to a fifth of its tiles). In one process, with eight for the period half, it was priced at 97 to 154 h on Vanda (the same file, 2026-12-04 and
 # 2026-12-05). The record is the same at any WORKERS. The walltime is far over the measured run; an
 # unused walltime costs nothing.
 #

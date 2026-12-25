@@ -35,9 +35,10 @@
 # that read it. KIND=dry is a dry run on a synthetic archive
 # (--synthetic-stand-in), which takes no verdict and reads REGISTERED, a scratch file; a real run
 # reads K's file only.
-# COST (measured 2026-12-26 on one 72-core Vanda node, on a made-up archive of the main set's days
-# and events; docs/phase3_diagnostics.md, that date): the index and both matches under 15 min, the
-# battery's own reads and tests about 11 min. Phase 3's prepare alone was about 40 h in one process
+# COST (measured 2026-12-26 on one 72-core Vanda node, on made-up archives of the main set's days
+# and events with 25 and with 65 eggs a day; docs/phase3_diagnostics.md, that date): the index and
+# both matches under 15 and 17 min, the battery's own reads and tests 11 and 20 min; the 65-egg trial
+# held 148 GB. Phase 3's prepare alone was about 40 h in one process
 # (the same file, 2026-12-04). The record is the same at any WORKERS. The headline windows are held
 # for §6.9.5-§6.9.6: about 5,100 (each event and its ten baselines), near 2 GB at 70 eggs. The
 # walltime is far over the measured run; an unused walltime costs nothing.

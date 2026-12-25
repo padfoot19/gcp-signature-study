@@ -2,7 +2,7 @@
 #PBS -N s1phase5
 #PBS -P personal-e1353371
 #PBS -l select=1:ncpus=72:mem=300gb
-#PBS -l walltime=08:00:00
+#PBS -l walltime=24:00:00
 #PBS -j oe
 #
 # Study 1's Phase 5 on the cleaned archive under both window rules, with §8's arms
@@ -21,12 +21,13 @@
 # invalid one, and matches Phase 5's baselines within each event's frozen epoch when it adopts the
 # era match. The job refuses an unset or empty ERA_VERDICT for a real run, and any ERA_VERDICT for a
 # dry run, before the interpreter runs.
-# COST (measured 2026-12-26 on one 72-core Vanda node, on a made-up archive of the main set's days
-# and events; docs/phase3_diagnostics.md, that date): the index, Phase 3's period blocks and the
-# match about 5 min, then about 37 min an arm (its nine tests 22, its period tiles 14), so about
-# 2 h for the headline and §8's two arms. In one process it was priced at 6 to 12 days (2026-11-27,
-# docs/phase5_diagnostics.md, second entry). The record is the same at any WORKERS. The walltime is
-# four times the measured run; the memory is over what the trial held.
+# COST (measured 2026-12-26 on one 72-core Vanda node, on made-up archives of the main set's days
+# and events with 25 and with 65 eggs a day; docs/phase3_diagnostics.md, that date): the index,
+# Phase 3's period blocks and the match 5 and 10 min; an arm's nine tests 22 and 39 min; its period
+# tiles 14 min and over 31 min (that trial ended first). So 2 h at 25 eggs and an estimated 4 to 5 h
+# at 65 for the headline and §8's two arms. In one process it was priced at 6 to 12 days
+# (2026-11-27, docs/phase5_diagnostics.md, second entry). The record is the same at any WORKERS. The
+# 65-egg trial held 70 GB. The walltime is far over the estimate; an unused one costs nothing.
 #
 # PRECOMMIT_SHA is R's, set by editing this file at R (qsub -v cannot set it, the 2026-10-30
 # lesson). Until then the job refuses to run. The values are K's configs/registered.yaml in the

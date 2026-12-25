@@ -21,8 +21,8 @@
 #     until Phase 1 has reproduced, PHASE1_VERDICT, and reads only Phase 1's primary cleaning of
 #     the whole span at this commit, by its clean record; the clone's run refuses an archive that is
 #     not the main-set clone's and takes no Phase-1 verdict), then the
-#     10% holdout fit, its windows read a day to a process: ~168k holdout windows at ~0.54 s on
-#     §6.8.5's 30-egg replicates, about 25 h in one process, unmeasured on the real archive. The fit
+#     10% holdout fit, its windows read a day to a process: ~168k holdout windows in about 2 min
+#     on a 72-core node (6.3 h in one process; docs/phase3_diagnostics.md 2026-12-26). The fit
 #     cuts the scan into chunks of CHUNK_DAYS days, PER_BLOCK of them to a block (28 and 209 by
 #     default: the main set's 209 chunks in one block).
 #   STEP=scan (one job naming its BLOCK, or an array subjob): one block's chunks over
@@ -42,9 +42,11 @@
 #   clone the fit waited for (s1-phase4-pseudorandom-arms). The real fit is also held until §11's
 #   Phase-1 check has reproduced at this commit (PHASE1_VERDICT, the Phase-1 hold of proposal_v2.tex,
 #   Phase 1); the clone's steps take no verdict, since check 2 runs after the clone is built.
-# MEMORY: 48 GB, §6.8.5's scan job's, a placeholder: the fit's peak at the full corpus and the real
-#   archive's per-worker read are unmeasured. The fit and the compose records carry their peak RSS
-#   (run_provenance); size later submissions from them.
+# COST AND MEMORY (measured 2026-12-26 on one 72-core Vanda node, on made-up archives of the main
+#   set's days; docs/phase3_diagnostics.md, that date): the scan 2.3 h and 47 GB at 25 eggs a day;
+#   the fit 56 GB at 65; the clone and its cleaning about 35 min, scaled from 144 days of 65 eggs.
+#   The compose is unmeasured. The fit and the compose records carry their peak RSS
+#   (run_provenance).
 # WALLTIME: over-requested; a walltime kill loses the step, and a resubmitted scan block resumes.
 #
 # PRECOMMIT_SHA is R's, set by editing this file at R (qsub -v cannot set it, the 2026-10-30
