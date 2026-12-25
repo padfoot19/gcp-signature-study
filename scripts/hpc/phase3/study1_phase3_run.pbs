@@ -59,6 +59,9 @@ DRIVER=scripts/study1_phase3_run.py
 PROCESSED="${PROCESSED:?set PROCESSED to the cleaned archive}"
 REGISTRY="${REGISTRY:?set REGISTRY to the registry snapshot}"
 REGISTERED="${REGISTERED:-configs/registered.yaml}"
+# The processes the registered functions are called on (gcpsig.many_core): the record is the same at
+# any. The archive's index is held once, in memory, under TMPDIR.
+WORKERS="${WORKERS:-${NCPUS:-1}}"
 
 if ! [[ "$PRECOMMIT_SHA" =~ ^[0-9a-f]{7,40}$ ]]; then
   echo "FATAL: PRECOMMIT_SHA is not a commit; pin it to R by editing this file"; exit 3
@@ -73,6 +76,10 @@ export MKL_NUM_THREADS=1
 export PYTHONDONTWRITEBYTECODE=1
 export PYTHONPATH="$REPO/src"
 PY="$REPO/.venv/bin/python"
+if [ "$WORKERS" -gt 1 ] && [ -d /dev/shm ]; then
+  TMPDIR=$(mktemp -d "/dev/shm/${PBS_JOBNAME:-gcpsig}.XXXXXX"); export TMPDIR
+  trap 'rm -rf "$TMPDIR"' EXIT
+fi
 if ! git merge-base --is-ancestor "$PRECOMMIT_SHA" HEAD; then
   echo "FATAL: HEAD does not contain $PRECOMMIT_SHA"; exit 3
 fi
@@ -140,7 +147,7 @@ case "$STEP" in
       *) echo "FATAL: set KIND to real or dry for $STEP; got '$KIND'"; exit 3 ;;
     esac
     /usr/bin/time -v "$PY" "$DRIVER" "$STEP" --processed "$PROCESSED" --registry "$REGISTRY" \
-      --registered "$REGISTERED" --out "$OUT" "${KIND_ARGS[@]}" \
+      --registered "$REGISTERED" --out "$OUT" --workers "$WORKERS" "${KIND_ARGS[@]}" \
       ${ERROR_LIST:+--error-list "$ERROR_LIST"} ;;
   test-c-block)
     /usr/bin/time -v "$PY" "$DRIVER" test-c-block --contrast "${CONTRAST:?set CONTRAST}" \

@@ -13,6 +13,7 @@ import os
 from collections.abc import Iterator, Mapping
 from dataclasses import replace
 from datetime import date
+from pathlib import Path
 from typing import Any, Literal
 
 import numpy as np
@@ -30,6 +31,7 @@ from gcpsig.supervised.phase3.features import ArmLeftNoSubpathError
 from gcpsig.supervised.phase3.record import LabelPermutationRead
 from gcpsig.supervised.phase3.run import read_two_rules
 from tests.supervised.phase3.test_driver import CONFIG, FIRST, LAST, setting  # noqa: F401
+from tests.supervised.phase3.test_record_step import drv
 
 WORKERS = int(os.environ.get("GCPSIG_TEST_WORKERS", "3"))
 
@@ -248,3 +250,50 @@ def _two_years(directory: Any, *, stray: bool) -> None:
                         schema=PARQUET_SCHEMA,
                     )
                 )
+
+
+def test_the_script_writes_the_same_files_at_any_workers(
+    setting: dict[str, Any],  # noqa: F811
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """``scripts/study1_phase3_run.py``'s three steps, a dry run: every file's bytes.
+
+    Test C's AUCs are typed here: they are read from the contrasts ``prepare`` saves, by a step
+    that takes no workers.
+    """
+    monkeypatch.setenv("OMP_NUM_THREADS", "1")
+    monkeypatch.setenv("OPENBLAS_NUM_THREADS", "1")
+    monkeypatch.setattr(drv, "_config", lambda _path: CONFIG)
+    monkeypatch.setattr(drv, "load_event_registry", lambda _path: setting["registry"])
+    monkeypatch.setattr(
+        drv.rec,
+        "label_permutation_aucs",
+        lambda *_a, permutations, **_k: np.linspace(0.4, 0.6, len(permutations)),
+    )
+    registry = tmp_path / "registry.html"
+    registry.write_bytes(b"a planted registry")
+    values = {
+        "--processed": setting["dir"],
+        "--registry": registry,
+        "--first": FIRST.isoformat(),
+        "--last": LAST.isoformat(),
+    }
+    argv = [str(x) for pair in values.items() for x in pair]
+    written: list[dict[str, bytes]] = []
+    for workers in (1, WORKERS):
+        out = tmp_path / f"w{workers}"
+        more = [*argv, "--workers", str(workers), "--out", str(out), "--synthetic-stand-in"]
+        assert drv.main(["prepare", *more]) == 0
+        saved = json.loads((out / "contrasts" / "fingerprints.json").read_text(encoding="utf-8"))
+        for name in saved["fingerprints"]:
+            block = ["--contrast", name, "--index", "0", "--out", str(out)]
+            assert drv.main(["test-c-block", *block]) == 0
+        assert drv.main(["record", *more]) == 0
+        files = sorted(p for p in out.rglob("*") if p.is_file())
+        written.append({str(p.relative_to(out)): p.read_bytes() for p in files})
+    assert "phase3_record.json" in written[0] and set(written[0]) == set(written[1])
+    assert [name for name in written[0] if written[0][name] != written[1][name]] == []
+    pooled = [x for x in capsys.readouterr().out.splitlines() if "match_contrast noted" in x]
+    assert len(pooled) == 2, "prepare and record both ran on the pool"

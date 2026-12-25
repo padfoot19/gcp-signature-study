@@ -92,7 +92,7 @@ from gcpsig.controls.era_freeze import (
 from gcpsig.controls.runners._verdict import start_state
 from gcpsig.eventset.index import build_archive_index
 from gcpsig.network import phase5_run as run
-from gcpsig.network.many_core import on_many_cores
+from gcpsig.network.many_core import on_many_cores, prepare_ahead
 from gcpsig.registered import (
     DEFAULT_REGISTERED_PATH,
     RegisteredValues,
@@ -250,14 +250,17 @@ def main(argv: Sequence[str] | None = None) -> int:
         )
         # The era-augmented match, where the era check adopted it: every baseline from its event's
         # frozen epoch, the exact-set match and the fallback both (§6.7, §10).
-        prepared = run.prepare_phase5(
-            registry,
-            blocks,
-            index=index,
-            first_day=first,
-            last_day=last,
-            config=config,
-            era_epochs=None if era is None else era.epochs,
+        prepared = prepare_ahead(
+            pool,
+            lambda: run.prepare_phase5(
+                registry,
+                blocks,
+                index=index,
+                first_day=first,
+                last_day=last,
+                config=config,
+                era_epochs=None if era is None else era.epochs,
+            ),
         )
         with on_many_cores(pool):
             result = run.run_phase5_on_archive(

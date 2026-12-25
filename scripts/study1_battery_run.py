@@ -92,6 +92,9 @@ Usage::
         --egghosts EGGHOSTS.csv --raster GPW.tif --coding-locked LOCKED.csv \
         --coding-first FIRST.csv --coding-second SECOND.csv --out OUT \
         --real --phase1-verdict P1OUT/phase1_reproduction.json --era-verdict ERA/era_check.json
+
+``--workers N`` is the processes the registered functions are called on
+(:mod:`gcpsig.alternatives.many_core`): the record is the same at any N.
 """
 
 from __future__ import annotations
@@ -115,6 +118,7 @@ import gcpsig.alternatives.population_density as pd_
 from gcpsig.acquisition.phase1_run import Phase1HoldError, read_released_cleaning
 from gcpsig.acquisition.registry import load_event_registry
 from gcpsig.alternatives.event_category import read_coding_sheet
+from gcpsig.alternatives.many_core import EggHosts, on_many_cores
 from gcpsig.config import MAIN_SET
 from gcpsig.controls.era_freeze import (
     EraCheckHoldError,
@@ -124,6 +128,8 @@ from gcpsig.controls.era_freeze import (
 )
 from gcpsig.controls.runners._verdict import start_state, unmoved
 from gcpsig.eventset.index import build_archive_index
+from gcpsig.many_core import ManyCore
+from gcpsig.network.many_core import ArchiveWindows, prepare_ahead
 from gcpsig.network.phase5_run import Phase5Config, prepare_phase5, window_source
 from gcpsig.registered import (
     DEFAULT_REGISTERED_PATH,
@@ -133,6 +139,11 @@ from gcpsig.registered import (
 )
 from gcpsig.supervised import supplementaries_run as sr
 from gcpsig.supervised.phase3.driver import admit_archive_run, prepare_phase3
+from gcpsig.supervised.phase3.many_core import (
+    index_by_year,
+    phase3_pool,
+    prepare_on_many_cores,
+)
 from gcpsig.supervised.phase3.run import Phase3Config
 
 #: The exit of a run the Phase-1 hold or the era check's hold refuses, apart from every other
@@ -222,6 +233,12 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--registered", type=Path, default=DEFAULT_REGISTERED_PATH)
     parser.add_argument("--auxiliary-manifest", type=Path, default=aux.DEFAULT_MANIFEST_PATH)
     parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument(
+        "--workers",
+        type=int,
+        default=1,
+        help="processes to call the registered functions on; the record is the same at any",
+    )
     kind = parser.add_mutually_exclusive_group(required=True)
     kind.add_argument("--real", action="store_true", help="the cleaned archive, after K")
     kind.add_argument("--synthetic-stand-in", action="store_true", help="a dry run")
@@ -314,111 +331,126 @@ def main(argv: Sequence[str] | None = None) -> int:
     except sr.Phase5RecordRefused as refused:
         sys.exit(f"refused: {refused}")
     registry = load_event_registry(args.registry)
-    index = build_archive_index(args.processed, first, last)
-    prepared = prepare_phase3(
-        args.processed,
-        registry,
-        index=index,
-        first_day=first,
-        last_day=last,
-        config=config,
-        era_epochs=era_epochs,
+    index = (
+        build_archive_index(args.processed, first, last)
+        if args.workers == 1
+        else index_by_year(args.processed, first, last, workers=args.workers)
     )
-    # Phase 5's matches on those blocks, held to the Phase-5 record's events before any window is
-    # read, as the supplementaries hold them (gcpsig.supervised.supplementaries_run).
-    try:
-        sr.refuse_other_period_events(phase5, prepared.period.event_ids)
-        prepared5 = prepare_phase5(
-            registry,
-            prepared.period,
-            index=index,
-            first_day=first,
-            last_day=last,
-            config=phase5_config,
-            era_epochs=era_epochs,
+    with phase3_pool(args.workers, index, registry) as preparing:
+        prepared = prepare_on_many_cores(
+            preparing,
+            lambda: prepare_phase3(
+                args.processed,
+                registry,
+                index=index,
+                first_day=first,
+                last_day=last,
+                config=config,
+                era_epochs=era_epochs,
+            ),
         )
-        sr.refuse_other_events(phase5, prepared5)
-    except sr.Phase5RecordRefused as refused:
-        sys.exit(f"refused: {refused}")
+        # Phase 5's matches on those blocks, held to the Phase-5 record's events before any window is
+        # read, as the supplementaries hold them (gcpsig.supervised.supplementaries_run).
+        try:
+            sr.refuse_other_period_events(phase5, prepared.period.event_ids)
+            prepared5 = prepare_ahead(
+                preparing,
+                lambda: prepare_phase5(
+                    registry,
+                    prepared.period,
+                    index=index,
+                    first_day=first,
+                    last_day=last,
+                    config=phase5_config,
+                    era_epochs=era_epochs,
+                ),
+            )
+            sr.refuse_other_events(phase5, prepared5)
+        except sr.Phase5RecordRefused as refused:
+            sys.exit(f"refused: {refused}")
+    print(preparing.log())
     # No egg-host period, where the file failed, puts no egg in a §6.9.1 family and none at a site.
     family_of, site_of = eh.family_of(periods), eh.site_of(periods)
     min_eggs = battery.minimums.eggs_per_family_per_event
-    # Test A's headline windows, read once: the central rule's battery reads them, and §6.9.5 and
-    # §6.9.6 read them whichever rule carried.
-    headline = br.headline_events(args.processed, prepared)
-    central = period = facets = None
-    if carrying.carrier == "central":
-        central = br.central_battery_data(headline, family_of, min_family_eggs=min_eggs)
-        # §6.9.1's and §6.9.3's depth facets, the same windows at L = 6, deciding nothing
-        # (amendment 2026-12-08, twenty-eighth entry); the period rule is read at L = 5 alone.
-        facets = br.central_facet_data(headline, family_of, min_family_eggs=min_eggs)
-        event_ids: Sequence[int] = central.event_ids
-    else:
-        if tuple(prepared.period.event_ids) != tuple(carrying.period_event_ids):
-            sys.exit("refused: the period rule's events are not the Phase-3 record's")
-        period = br.period_accumulator(
-            args.processed, prepared.period, family_of, site_of, min_family_eggs=min_eggs
-        )
-        event_ids = period.event_ids
-    read_ids = [*event_ids, *(e.event_id for e in headline)]
-    if sheets is not None:
-        failure = br.coding_failure(*sheets, read_ids)
-        if failure is not None:
-            failures["event_category"] = failure
-    coding_failed = [f"{aux.DATASETS[k]} {failures[k]}" for k in coding_paths if k in failures]
-    coding_note = None
-    if sheets is not None and not coding_failed:
-        coding = dict(sheets[0])
-    else:
-        coding = br.unread_coding(read_ids)
-        coding_note = "; ".join(coding_failed) or "none given: K demoted §6.9.3"
-    demoted = aux.demotions(failures)
-    # §6.9.2's regressor, read for the units the windows are credited to (eh.site_units, site_of's
-    # rule; round 8, R3).
-    log_pop = br.log_population([], lambda lat, lon, radius: 0.0)
-    if "raster" not in failures:
-        with rasterio.open(args.raster) as dataset:
-            log_pop = br.log_population(
-                eh.site_units(periods),
-                lambda lat, lon, radius: pd_.population_within(dataset, lat, lon, radius),
+    source = window_source if args.workers == 1 else ArchiveWindows
+    with ManyCore(args.workers, EggHosts(periods, family_of)) as pool, on_many_cores(pool):
+        # Test A's headline windows, read once: the central rule's battery reads them, and §6.9.5 and
+        # §6.9.6 read them whichever rule carried.
+        headline = br.headline_events(args.processed, prepared)
+        central = period = facets = None
+        if carrying.carrier == "central":
+            central = br.central_battery_data(headline, family_of, min_family_eggs=min_eggs)
+            # §6.9.1's and §6.9.3's depth facets, the same windows at L = 6, deciding nothing
+            # (amendment 2026-12-08, twenty-eighth entry); the period rule is read at L = 5 alone.
+            facets = br.central_facet_data(headline, family_of, min_family_eggs=min_eggs)
+            event_ids: Sequence[int] = central.event_ids
+        else:
+            if tuple(prepared.period.event_ids) != tuple(carrying.period_event_ids):
+                sys.exit("refused: the period rule's events are not the Phase-3 record's")
+            period = br.period_accumulator(
+                args.processed, prepared.period, family_of, site_of, min_family_eggs=min_eggs
             )
-    seeds = br.run_seeds(config.root_seed)
-    mask_failed = br.mask_auxiliary(failures)
-    # §6.9.9 reads the windows of Phase 5's carrying reading: none where the egg-host file failed,
-    # and none where Phase 5 has no carrier, neither of its readings having run (amendment
-    # 2026-12-10, second entry).
-    mask_family = br.mask_family_entry(
-        mf.PairExcesses((), 0)
-        if br.mask_unread(auxiliary=mask_failed, phase5_carrier=phase5.carrier)
-        else br.mask_family_excesses(
-            phase5.carrier, prepared5, window_source(args.processed), family_of
-        ),
-        surviving_tests=battery.surviving_tests,
-        seed=seeds["mask"],
-        exploratory_reason=config.exploratory_reason,
-        auxiliary=mask_failed,
-        phase5_carrier=phase5.carrier,
-    )
-    exploratory = br.exploratory_entries(
-        headline,
-        coding=coding,
-        coding_unread=coding_note,
-        c_phi=registered.c_phi,
-        seeds=seeds,
-    )
-    evaluation = br.run_primary(
-        carrying.carrier,
-        central=central,
-        period=period,
-        coding=coding,
-        site_of=site_of,
-        log_pop=log_pop,
-        c_phi=registered.c_phi,
-        minimums=asdict(battery.minimums),
-        seeds=seeds,
-        half=carrying.carrying_half,
-        facets=facets,
-    )
+            event_ids = period.event_ids
+        read_ids = [*event_ids, *(e.event_id for e in headline)]
+        if sheets is not None:
+            failure = br.coding_failure(*sheets, read_ids)
+            if failure is not None:
+                failures["event_category"] = failure
+        coding_failed = [f"{aux.DATASETS[k]} {failures[k]}" for k in coding_paths if k in failures]
+        coding_note = None
+        if sheets is not None and not coding_failed:
+            coding = dict(sheets[0])
+        else:
+            coding = br.unread_coding(read_ids)
+            coding_note = "; ".join(coding_failed) or "none given: K demoted §6.9.3"
+        demoted = aux.demotions(failures)
+        # §6.9.2's regressor, read for the units the windows are credited to (eh.site_units, site_of's
+        # rule; round 8, R3).
+        log_pop = br.log_population([], lambda lat, lon, radius: 0.0)
+        if "raster" not in failures:
+            with rasterio.open(args.raster) as dataset:
+                log_pop = br.log_population(
+                    eh.site_units(periods),
+                    lambda lat, lon, radius: pd_.population_within(dataset, lat, lon, radius),
+                )
+        seeds = br.run_seeds(config.root_seed)
+        mask_failed = br.mask_auxiliary(failures)
+        # §6.9.9 reads the windows of Phase 5's carrying reading: none where the egg-host file failed,
+        # and none where Phase 5 has no carrier, neither of its readings having run (amendment
+        # 2026-12-10, second entry).
+        mask_family = br.mask_family_entry(
+            mf.PairExcesses((), 0)
+            if br.mask_unread(auxiliary=mask_failed, phase5_carrier=phase5.carrier)
+            else br.mask_family_excesses(
+                phase5.carrier, prepared5, source(args.processed), family_of
+            ),
+            surviving_tests=battery.surviving_tests,
+            seed=seeds["mask"],
+            exploratory_reason=config.exploratory_reason,
+            auxiliary=mask_failed,
+            phase5_carrier=phase5.carrier,
+        )
+        exploratory = br.exploratory_entries(
+            headline,
+            coding=coding,
+            coding_unread=coding_note,
+            c_phi=registered.c_phi,
+            seeds=seeds,
+        )
+        evaluation = br.run_primary(
+            carrying.carrier,
+            central=central,
+            period=period,
+            coding=coding,
+            site_of=site_of,
+            log_pop=log_pop,
+            c_phi=registered.c_phi,
+            minimums=asdict(battery.minimums),
+            seeds=seeds,
+            half=carrying.carrying_half,
+            facets=facets,
+        )
+    print(pool.log())
     # The battery stratifies the contrast Test A decided on, so its network stratum's statistic is
     # the Phase-3 record's on the carrying rule, or the record is not written: the central rule's
     # MMD² (round 8, R4), and the period rule's carrying half (round 9, the behaviour lens's lead).

@@ -62,16 +62,16 @@ a §4.5 match and are unchanged.
 Cost (``docs/phase3_diagnostics.md`` 2026-12-04 and 2026-12-05, workstation core-hours): about 53
 to 69 single-threaded, the two prepare steps most of it, Phase 3's (about 40 h) and Phase 5's
 matching (about 6.5 h), then A1's central half (7 to 22) and A2's scan (0.15 s a window); and, where
-Phase 5's period reading carried, A1's period half, about 130 to 330 more, which ``--workers N``
-reads over one process pool spawned once over blocks (``lagged_period_triples``). The record does
-not depend on ``N``. The job file is
+Phase 5's period reading carried, A1's period half, about 130 to 330 more. ``--workers N`` is the
+processes the registered functions are called on
+(:mod:`gcpsig.supervised.supplementaries_many_core`): the record is the same at any N. The job file is
 ``scripts/hpc/supplementaries/study1_supplementaries_run.pbs``.
 
 Usage::
 
     python scripts/study1_supplementaries_run.py --processed DIR --registry FILE \
         --phase3-record P3OUT/phase3_record.json --phase5-record P5OUT/phase5_record.json \
-        --out OUT --workers 8 --real --phase1-verdict P1OUT/phase1_reproduction.json \
+        --out OUT --workers 72 --real --phase1-verdict P1OUT/phase1_reproduction.json \
         --era-verdict ERA/era_check.json
     python scripts/study1_supplementaries_run.py --processed DIR --registry FILE \
         --phase3-record P3OUT/phase3_record.json --phase5-record P5OUT/phase5_record.json \
@@ -108,7 +108,13 @@ from gcpsig.registered import (
 )
 from gcpsig.supervised import supplementaries_run as sr
 from gcpsig.supervised.phase3.driver import admit_archive_run, prepare_phase3
+from gcpsig.supervised.phase3.many_core import (
+    index_by_year,
+    phase3_pool,
+    prepare_on_many_cores,
+)
 from gcpsig.supervised.phase3.run import Phase3Config
+from gcpsig.supervised.supplementaries_many_core import on_many_cores
 
 #: The exit of a run the Phase-1 hold or the era check's hold refuses, apart from every other
 #: refusal's 1, as the Phase-3 and Phase-5 jobs have it.
@@ -186,7 +192,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         help="the Phase-5 record of the same kind, whose carrier decides A1's period half",
     )
     parser.add_argument(
-        "--workers", type=int, default=1, help="processes A1's period half reads its blocks over"
+        "--workers",
+        type=int,
+        default=1,
+        help="processes to call the registered functions on; the record is the same at any",
     )
     parser.add_argument("--first", default=MAIN_SET[0].isoformat())
     parser.add_argument("--last", default=MAIN_SET[1].isoformat())
@@ -254,31 +263,41 @@ def main(argv: Sequence[str] | None = None) -> int:
         except sr.Phase5RecordRefused as refused:
             sys.exit(f"refused: {refused}")
     registry = load_event_registry(args.registry)
-    index = build_archive_index(args.processed, first, last)
-    prepared = prepare_phase3(
-        args.processed,
-        registry,
-        index=index,
-        first_day=first,
-        last_day=last,
-        config=config,
-        era_epochs=era_epochs,
+    index = (
+        build_archive_index(args.processed, first, last)
+        if args.workers == 1
+        else index_by_year(args.processed, first, last, workers=args.workers)
     )
     try:
-        run = sr.run_supplementaries(
-            args.processed,
-            registry,
-            prepared,
-            carrying,
-            index=index,
-            first_day=first,
-            last_day=last,
-            config=config,
-            phase5_config=phase5_config,
-            phase5=phase5,
-            workers=args.workers,
-            era_epochs=era_epochs,
-        )
+        with phase3_pool(args.workers, index, registry) as pool:
+            prepared = prepare_on_many_cores(
+                pool,
+                lambda: prepare_phase3(
+                    args.processed,
+                    registry,
+                    index=index,
+                    first_day=first,
+                    last_day=last,
+                    config=config,
+                    era_epochs=era_epochs,
+                ),
+            )
+            with on_many_cores(pool):
+                run = sr.run_supplementaries(
+                    args.processed,
+                    registry,
+                    prepared,
+                    carrying,
+                    index=index,
+                    first_day=first,
+                    last_day=last,
+                    config=config,
+                    phase5_config=phase5_config,
+                    phase5=phase5,
+                    workers=args.workers,
+                    era_epochs=era_epochs,
+                )
+        print(pool.log())
     except (sr.Phase3RecordRefused, sr.Phase5RecordRefused) as refused:
         sys.exit(f"refused: {refused}")
     if commit is not None:

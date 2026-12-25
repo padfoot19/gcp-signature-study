@@ -55,6 +55,9 @@ DRIVER=scripts/study1_battery_run.py
 PROCESSED="${PROCESSED:?set PROCESSED to the cleaned archive}"
 REGISTRY="${REGISTRY:?set REGISTRY to the registry snapshot}"
 REGISTERED="${REGISTERED:-configs/registered.yaml}"
+# The processes the registered functions are called on (gcpsig.many_core): the record is the same at
+# any. The archive's index is held once, in memory, under TMPDIR.
+WORKERS="${WORKERS:-${NCPUS:-1}}"
 KIND="${KIND:-}"
 
 if ! [[ "$PRECOMMIT_SHA" =~ ^[0-9a-f]{7,40}$ ]]; then
@@ -80,6 +83,10 @@ export MKL_NUM_THREADS=1
 export PYTHONDONTWRITEBYTECODE=1
 export PYTHONPATH="$REPO/src"
 PY="$REPO/.venv/bin/python"
+if [ "$WORKERS" -gt 1 ] && [ -d /dev/shm ]; then
+  TMPDIR=$(mktemp -d "/dev/shm/${PBS_JOBNAME:-gcpsig}.XXXXXX"); export TMPDIR
+  trap 'rm -rf "$TMPDIR"' EXIT
+fi
 if ! git merge-base --is-ancestor "$PRECOMMIT_SHA" HEAD; then
   echo "FATAL: HEAD does not contain $PRECOMMIT_SHA"; exit 3
 fi
@@ -148,5 +155,6 @@ echo "battery: start $(date -u +%FT%TZ) on $(hostname), clone at $(git rev-parse
 /usr/bin/time -v "$PY" "$DRIVER" --processed "$PROCESSED" --registry "$REGISTRY" \
   --registered "$REGISTERED" --phase3-record "$PHASE3_RECORD" --phase5-record "$PHASE5_RECORD" \
   --egghosts "$EGGHOSTS" \
-  --raster "$RASTER" ${CODING_ARGS[@]+"${CODING_ARGS[@]}"} --out "$OUT" "${KIND_ARGS[@]}"
+  --raster "$RASTER" ${CODING_ARGS[@]+"${CODING_ARGS[@]}"} --out "$OUT" \
+  --workers "$WORKERS" "${KIND_ARGS[@]}"
 echo "battery: done $(date -u +%FT%TZ)"

@@ -44,6 +44,7 @@ import pytest
 
 import gcpsig.controls.runners._verdict as verdict_module
 import gcpsig.supervised.main_set_outcome as mso
+from gcpsig import many_core
 from gcpsig.acquisition.phase1_run import REGISTRY_SNAPSHOT_SHA256
 from gcpsig.acquisition.registry import EventRegistry
 from gcpsig.controls.era_freeze import EraDecision
@@ -1288,8 +1289,12 @@ class _SpyPool(ProcessPoolExecutor):
     made: ClassVar[list[dict[str, Any]]] = []
 
     def __init__(self, *a: Any, **kw: Any) -> None:
-        _SpyPool.made.append(dict(kw))
+        _SpyPool.made.append({"max_workers": a[0] if a else None, **kw})
         super().__init__(*a, **kw)
+
+
+def _reached_pool(*_args: Any, **_kwargs: Any) -> Any:
+    raise AssertionError("the period half opened a pool of its own")
 
 
 class TestTheWorkers:
@@ -1298,11 +1303,15 @@ class TestTheWorkers:
     ) -> None:
         """Oracle: the record's bytes, the import manifest fixed (it lists the modules this test
         process happens to have imported, not what the run computed). Two workers spawn one pool,
-        once, with no task limit (a recycling pool hangs on Python 3.11)."""
+        once, with no task limit (a recycling pool hangs on Python 3.11): the many-core pool, in
+        place of the period half's own (``tests/supervised/test_supplementaries_many_core.py``)."""
         monkeypatch.setattr(
             verdict_module, "import_manifest", lambda: {"files": {}, "clean": False}
         )
-        monkeypatch.setattr(sr, "ProcessPoolExecutor", _SpyPool)
+        monkeypatch.setattr(many_core, "ProcessPoolExecutor", _SpyPool)
+        monkeypatch.setattr(sr, "ProcessPoolExecutor", _reached_pool)
+        monkeypatch.setenv("OMP_NUM_THREADS", "1")
+        monkeypatch.setenv("OPENBLAS_NUM_THREADS", "1")
         _SpyPool.made.clear()
         written = []
         for workers in (1, 2):
@@ -1715,10 +1724,10 @@ def test_the_job_carries_the_post_lock_guards() -> None:
     assert '--phase3-record "$PHASE3_RECORD"' in code
     assert ': "${PHASE5_RECORD:?set PHASE5_RECORD' in code
     assert '--phase5-record "$PHASE5_RECORD"' in code
-    # A1's period half over eight workers, one pool (the owner's decision of 2026-12-05).
+    # Every core the job is given is a worker; the walltime is inside Vanda's 240 h cap.
     text = job.read_text(encoding="utf-8")
-    assert "#PBS -l select=1:ncpus=8:" in text and "#PBS -l walltime=336:00:00" in text
-    assert '--workers "$NCPUS"' in code
+    assert "#PBS -l select=1:ncpus=72:" in text and "#PBS -l walltime=48:00:00" in text
+    assert 'WORKERS="${WORKERS:-${NCPUS:-1}}"' in code and '--workers "$WORKERS"' in code
     assert ': "${ERA_VERDICT:?set ERA_VERDICT' in code
     assert (
         'KIND_ARGS=(--real --phase1-verdict "$PHASE1_VERDICT" --era-verdict "$ERA_VERDICT")' in code

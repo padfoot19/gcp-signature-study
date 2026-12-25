@@ -97,7 +97,7 @@ class _In(pickle.Unpickler):
         return self._shared.load(token)
 
 
-def _written(args: tuple[Any, ...], kwargs: Mapping[str, Any], shared: Shared) -> bytes | None:
+def written(args: tuple[Any, ...], kwargs: Mapping[str, Any], shared: Shared) -> bytes | None:
     """Return the bytes a call is sent as, or ``None`` if its input cannot be written."""
     file = io.BytesIO()
     try:
@@ -105,6 +105,11 @@ def _written(args: tuple[Any, ...], kwargs: Mapping[str, Any], shared: Shared) -
     except (pickle.PicklingError, TypeError, AttributeError):  # a closure, an open file
         return None
     return file.getvalue()
+
+
+def _read(sent: bytes, shared: Shared) -> Any:
+    """Return the arguments :func:`written` wrote."""
+    return _In(io.BytesIO(sent), shared).load()
 
 
 _SHARED: Shared = Shared()
@@ -122,7 +127,7 @@ def _streams(args: tuple[Any, ...], kwargs: Mapping[str, Any]) -> list[np.random
 
 def _call(function: Callable[..., Any], sent: bytes) -> bytes | None:
     """Return the function's answer with where it left each stream, or ``None`` if it raised."""
-    args, kwargs = _In(io.BytesIO(sent), _SHARED).load()
+    args, kwargs = _read(sent, _SHARED)
     try:
         value = function(*args, **kwargs)
     except Exception:  # the registered run meets it in its own place, and raises it there
@@ -228,7 +233,7 @@ class ManyCore:
         self, function: Callable[..., Any], inputs: Sequence[tuple[Any, ...]]
     ) -> list[Any]:
         """Return ``function(*input)`` for each input, in order, ``None`` where it raised."""
-        sent = [_written(args, {}, self.shared) for args in inputs]
+        sent = [written(args, {}, self.shared) for args in inputs]
         if any(s is None for s in sent):
             raise ValueError(f"an input of {function.__name__} cannot be sent to a process")
         tally = Tally(f"{function.__module__}.{function.__qualname__}")
@@ -261,6 +266,9 @@ class Ahead:
     module: ModuleType
     name: str
     stand_in: Callable[..., Any]
+    #: How the pool answers the noted calls, where not each by one process: given the pool, the
+    #: calls' arguments and the tally, it returns their answers as :meth:`ManyCore.compute` does.
+    by: Callable[[ManyCore, Sequence[tuple[Any, Any]], Tally], list[bytes | None]] | None = None
 
 
 def run_ahead(
@@ -290,7 +298,7 @@ def run_ahead(
 
     def noting(i: int) -> Callable[..., Any]:
         def note(*args: Any, **kwargs: Any) -> Any:
-            sent = _written(args, kwargs, pool.shared)
+            sent = written(args, kwargs, pool.shared)
             if sent is not None:
                 noted[i][sent] = None
             return ahead[i].stand_in(*args, **kwargs)
@@ -308,11 +316,17 @@ def run_ahead(
     answers: list[dict[bytes, bytes | None]] = []
     for i, function in enumerate(registered):
         sent = list(noted[i])
-        answers.append(dict(zip(sent, pool.compute(function, sent, tallies[i]), strict=True)))
+        by = ahead[i].by
+        answered = (
+            pool.compute(function, sent, tallies[i])
+            if by is None
+            else by(pool, [_read(s, pool.shared) for s in sent], tallies[i])
+        )
+        answers.append(dict(zip(sent, answered, strict=True)))
 
     def reading(i: int) -> Callable[..., Any]:
         def read(*args: Any, **kwargs: Any) -> Any:
-            key = _written(args, kwargs, pool.shared)
+            key = written(args, kwargs, pool.shared)
             answer = None if key is None else answers[i].get(key)
             if answer is None:
                 tallies[i].in_place += 1

@@ -319,6 +319,25 @@ class TestADryRunEndToEnd:
         assert code(two.step("merge")) == 0
         assert (one.out / drv.FREEZE_FILE).read_bytes() == (two.out / drv.FREEZE_FILE).read_bytes()
 
+    def test_with_more_workers_the_index_is_built_by_year_and_the_freeze_is_the_same(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """:func:`index_by_year` is held to ``build_archive_index`` in
+        ``tests/supervised/phase3/test_many_core.py``; here, that ``place`` asks it."""
+        one = make_world(tmp_path / "one", monkeypatch)
+        build_freeze(one)
+        two = make_world(tmp_path / "two", monkeypatch)
+        asked: list[int] = []
+
+        def by_year(_processed: object, first: date, last: date, *, workers: int) -> Any:
+            asked.append(workers)
+            return er.full_index(first, last)
+
+        monkeypatch.setattr(drv, "index_by_year", by_year)
+        build_freeze(two, "--workers", "2")
+        assert asked == [2]
+        assert (one.out / drv.FREEZE_FILE).read_bytes() == (two.out / drv.FREEZE_FILE).read_bytes()
+
 
 #: The day the cut isolates in :class:`TestAnEpochWithAnEventWithNoPlacement`: its header lists
 #: three eggs more than every other day's.

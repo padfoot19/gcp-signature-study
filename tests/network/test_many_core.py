@@ -21,11 +21,15 @@ from gcpsig.network import many_core as mc
 from gcpsig.network import phase5 as phase5_module
 from gcpsig.network import phase5_run as run
 from tests.network.test_phase5_run import (  # noqa: F401
+    FIRST,
+    LAST,
+    _job,
     archive,
     error_list_archive,
     setup,
 )
 from tests.supervised.phase3.test_many_core import differences
+from tests.test_registered import _document, _written
 
 WORKERS = int(os.environ.get("GCPSIG_TEST_WORKERS", "3"))
 
@@ -135,3 +139,40 @@ def test_one_worker_replaces_nothing() -> None:
     before = dict(vars(run))
     with ManyCore(1) as single, mc.on_many_cores(single):
         assert dict(vars(run)) == before
+
+
+def test_the_script_writes_the_same_file_at_any_workers(
+    setup: dict[str, Any],  # noqa: F811
+    archive: Path,  # noqa: F811
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """``scripts/study1_phase5_run.py`` whole, a dry run: the record's bytes at one and at more."""
+    module = _job()
+    monkeypatch.setenv("OMP_NUM_THREADS", "1")
+    monkeypatch.setenv("OPENBLAS_NUM_THREADS", "1")
+    monkeypatch.setattr(module, "load_event_registry", lambda _: setup["registry"])
+    monkeypatch.setattr(run.Phase5Config, "from_registered", lambda _: setup["config"])
+    registry = tmp_path / "registry.html"
+    registry.write_bytes(b"a planted registry")
+    values = {
+        "--processed": archive,
+        "--registry": registry,
+        "--registered": _written(_document(), tmp_path),
+        "--first": FIRST.isoformat(),
+        "--last": LAST.isoformat(),
+    }
+    argv = [str(x) for pair in values.items() for x in pair]
+    written = []
+    for workers in (1, WORKERS):
+        out = tmp_path / f"w{workers}"
+        more = ["--workers", str(workers), "--out", str(out), "--synthetic-stand-in"]
+        assert module.main([*argv, *more]) == 0
+        written.append((out / "phase5_record.json").read_bytes())
+    assert written[0] == written[1]
+    # What was asked of the pool, from the script's own log: its three parts, nothing done twice.
+    _, pooled = [x for x in capsys.readouterr().out.splitlines() if "process(es)" in x]
+    for name in ("match_contrast", "_block", "_summarise_window", "_read_tiles"):
+        assert f"{name} noted" in pooled
+    assert pooled.count("in place 0") == pooled.count("in place")

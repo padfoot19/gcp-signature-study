@@ -30,6 +30,7 @@ import numpy as np
 import numpy.typing as npt
 
 from gcpsig.acquisition._gcp_format import UNSYNCHRONISED_EGGS
+from gcpsig.eventset.match_ahead import matches_by_event
 from gcpsig.many_core import Ahead, ManyCore, bound, run_ahead
 from gcpsig.network import inputs as inputs_module
 from gcpsig.network import phase5 as phase5_module
@@ -37,9 +38,10 @@ from gcpsig.network import phase5_run as run_module
 from gcpsig.network.inputs import CentralWindows, PeriodTiles
 from gcpsig.network.period import tile_triple
 from gcpsig.network.phase5 import Phase5Result, zero_variance_eggs
+from gcpsig.network.phase5_run import PreparedPhase5
 from gcpsig.paths.window import Window
 from gcpsig.supervised import period_rule as pr
-from gcpsig.supervised.phase3.many_core import read_window
+from gcpsig.supervised.phase3.many_core import no_match, read_window
 from gcpsig.supervised.phase3.period import PeriodBlocks
 
 #: Consecutive tiles, or windows, to one call: they lie in the same few row groups.
@@ -103,6 +105,73 @@ def _read_tiles(
 
 def _pieces(items: Sequence[Any], size: int) -> list[Sequence[Any]]:
     return [items[i : i + size] for i in range(0, len(items), size)]
+
+
+def _over_tiles(
+    function: Callable[..., Any],
+    window_of: Callable[[datetime, int], Any],
+    starts: Sequence[datetime],
+    args: tuple[Any, ...],
+    options: dict[str, Any],
+) -> list[Any]:
+    """Return ``function`` of each tile, ``None`` where the call, or the tile's read, raised."""
+    out: list[Any] = []
+    for start in starts:
+        try:
+            out.append(function(window_of(start, pr.TILE_SECONDS), *args, **options))
+        except Exception:  # the registered run meets it in its own place, and raises it there
+            out.append(None)
+    return out
+
+
+def unread(window_of: Callable[[datetime, int], Any]) -> Callable[[datetime, int], Any]:
+    """Return ``window_of`` with every window left unread, for a function of :func:`tiles_ahead`."""
+    return lambda start, seconds: _Unread(window_of, start, seconds)
+
+
+def tiles_ahead(
+    pool: ManyCore,
+    function: Callable[..., Any],
+    window_of: Callable[[datetime, int], Any],
+    blocks: PeriodBlocks,
+    *args: Any,
+    **options: Any,
+) -> Callable[..., Any]:
+    """Return ``function(tile, *args, **options)`` with its answers computed by the pool.
+
+    The tiles are the ``blocks``' kept ones, each schedule's in order; one that two events share is
+    computed once. The function returned takes a tile :func:`unread` handed out. It reads and
+    computes a tile here where the pool's call raised, and refuses a call made with other arguments
+    than these. ``function`` returns no ``None``.
+    """
+    seen: set[datetime] = set()
+    pieces: list[Sequence[datetime]] = []
+    for starts, weeks, keep in zip(blocks.tile_starts, blocks.weeks, blocks.kept, strict=True):
+        for schedule in inputs_module.block_tile_starts(starts, weeks, keep):
+            fresh = [start for start in dict.fromkeys(schedule) if start not in seen]
+            seen.update(fresh)
+            pieces += _pieces(fresh, _TILES_A_CALL)
+    read = pool.map(_over_tiles, [(function, window_of, p, args, options) for p in pieces])
+    held = {
+        start: answer
+        for piece, answers in zip(pieces, read, strict=True)
+        for start, answer in zip(piece, answers, strict=True)
+    }
+
+    def answered(tile: _Unread, *asked: Any, **asked_options: Any) -> Any:
+        if asked != args or asked_options != options:
+            raise RuntimeError("the tiles were read ahead with other arguments than this run's")
+        answer = held[tile.start]
+        return function(tile.read(), *asked, **asked_options) if answer is None else answer
+
+    return answered
+
+
+def prepare_ahead(pool: ManyCore, prepare: Callable[[], PreparedPhase5]) -> PreparedPhase5:
+    """Return ``prepare()``, a ``prepare_phase5`` call, its match read by the pool by event."""
+    return run_ahead(
+        pool, prepare, [Ahead(run_module, "match_contrast", no_match, by=matches_by_event)]
+    )
 
 
 def central_ahead(

@@ -15,7 +15,8 @@ memory and for the length of :func:`on_many_cores` alone, is:
   ran it (:func:`test_d_by_perturbation`).
 
 The archive index is built a year to a process (:func:`index_by_year`), and
-:func:`prepare_on_many_cores` runs the preparation with its §4.5 matches computed ahead.
+:func:`prepare_on_many_cores` runs the preparation with its §4.5 matches computed ahead, each
+event's candidates read on their own (:mod:`gcpsig.eventset.match_ahead`).
 """
 
 from __future__ import annotations
@@ -34,6 +35,7 @@ import pyarrow.parquet as pq
 
 from gcpsig.acquisition.registry import EventRegistry
 from gcpsig.eventset.index import ArchiveIndex, DayCells, build_archive_index
+from gcpsig.eventset.match_ahead import matches_by_event
 from gcpsig.eventset.matching import MatchedWindow
 from gcpsig.many_core import Ahead, ManyCore, Shared, bound, run_ahead
 from gcpsig.paths.day_reader import DayReader
@@ -373,7 +375,7 @@ def test_d_by_perturbation(pool: ManyCore, *args: Any, **options: Any) -> TestDR
 # ------------------------------------------------------------------------------ the run
 
 
-def _no_match(windows: Sequence[tuple[datetime, int]], *, tau: int, **_: Any) -> tuple[Any, ...]:
+def no_match(windows: Sequence[tuple[datetime, int]], *, tau: int, **_: Any) -> tuple[Any, ...]:
     """Return a match with no baseline for each window, so the run goes on to its next contrast."""
     return tuple(MatchedWindow(t, seconds, tau, (), 0, 0, 0) for t, seconds in windows)
 
@@ -411,7 +413,7 @@ def _pooled(pool: ManyCore) -> list[tuple[ModuleType, str, Any]]:
         return run_ahead(
             pool,
             lambda: of["central_gate"](*a, **k),
-            [Ahead(gate_module, "match_contrast", _no_match)],
+            [Ahead(gate_module, "match_contrast", no_match)],
         )
 
     def period_gate(processed: Any, registry: Any, blocks: Any, *a: Any, **k: Any) -> Any:
@@ -496,7 +498,7 @@ def prepare_on_many_cores(pool: ManyCore, prepare: Callable[[], PreparedPhase3])
         return run_ahead(
             pool,
             prepare,
-            [Ahead(driver_module, "match_contrast", _no_match)],
+            [Ahead(driver_module, "match_contrast", no_match, by=matches_by_event)],
             while_noting=[
                 (driver_module, "contrast_features", lambda *_, **__: None),
                 (driver_module, "exclusion_report", lambda *_, **__: {}),

@@ -36,7 +36,8 @@ Steps
   cleaned archive's valid-cell index; a placement whose draw gives up is recorded as not drawn
   (:func:`gcpsig.controls.era_freeze.group_placement_record`), and its group merges as too small
   to test (both the owner's decision of 2026-12-10 on round 7's I1 and set F's joint case
-  (option C), amendment 2026-12-10, third entry). Resumable; ``--pilot M`` draws only M
+  (option C), amendment 2026-12-10, third entry). With ``--workers`` above 1 the index is built a
+  year to a process (:func:`gcpsig.supervised.phase3.many_core.index_by_year`). Resumable; ``--pilot M`` draws only M
   of this task's placements, for a timing pilot. When it reports nothing pending, run ``merge``;
   when ``merge`` exits 4, run ``place`` again.
 - ``merge --out OUT``: D2's merge rule on the enumerations and the placements' baseline floors;
@@ -163,6 +164,7 @@ from gcpsig.eventset.index import build_archive_index
 from gcpsig.eventset.plan import PlannedWindow
 from gcpsig.mmd.permutation import B_PREREG, ProtocolViolationError, require_prereg_permutations
 from gcpsig.registered import DEFAULT_REGISTERED_PATH, load_registered
+from gcpsig.supervised.phase3.many_core import index_by_year
 
 _REPO = Path(__file__).resolve().parents[1]
 PLAN_FILE = store.PLAN_FILE
@@ -555,7 +557,12 @@ def cmd_place(args: argparse.Namespace) -> int:
         if plan["kind"] == REAL:
             read_clean_record(Path(plan["processed"]), span="archive", git_head=commit)
         registry, planned = _registry(plan)
-        return contact, registry, planned, build_archive_index(plan["processed"], first, last)
+        index = (
+            build_archive_index(plan["processed"], first, last)
+            if args.workers == 1
+            else index_by_year(plan["processed"], first, last, workers=args.workers)
+        )
+        return contact, registry, planned, index
 
     # Each owed group's enumeration first: a group where some event has no placement merges as too
     # small to test and is owed none (the owner's decision of 2026-12-10 on round 7's I1 and set
