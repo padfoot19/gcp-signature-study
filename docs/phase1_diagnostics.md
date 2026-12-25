@@ -2179,3 +2179,44 @@ The error list names 66 egg-days in this span. Egg 1026 has a column in the serv
 - **Anything about the main set.** No file of 2000 or later has been requested.
 - **That the two controls can run at another commit.** They accept this cleaning only at `fea3f11b`, so they run in a clone at that commit, or the set is cleaned again.
 
+
+## 2026-12-25 — after K: the main set is fetched, 5,816 of its 5,844 days, and the 28 others are the ones §4.1's record lists
+
+**Why.** The Lock-in clause lets the main set's files be read after the calibration commit K is filed on OSF. K (`c88065ad`) was filed as the registration's third update on 2026-12-23. The owner gave the go-ahead on 2026-12-24.
+
+**Where it ran.** The fetch step of `scripts/study1_phase1_run.py` (`fetch --span main`), in clones at `24bdcdfd`, whose `src/` and `configs/` are the ones locked at K. Before the first request the driver's `status` step read the main set as allowed. Every run's manifest line names K and OSF Update 3.
+
+**The runs.** One connection throughout, with the module's default User-Agent, which names the repository's address.
+
+| started (UTC) | host | cap | days fetched | how it ended |
+|---|---|---|---|---|
+| 2026-12-23 16:46 | Atlas login node | 125 KB/s | 231 | killed (signal 9) at 18:01 |
+| 2026-12-24 05:16 | Atlas login node | 125 KB/s | 0 | the first of the short passes, stopped by its time limit |
+| 2026-12-24 05:17 | Atlas login node | 125 KB/s | 1 | killed on purpose, to test that a new pass resumes |
+| 2026-12-24 05:17 | Atlas login node | 125 KB/s | 16 | killed at about 05:24 with every process of ours there; cause not found |
+| 2026-12-24 06:29 | Vanda job `1826078` | 125 KB/s | 677 | stopped at 11:25, to change the cap |
+| 2026-12-24 11:26 | Vanda job `1828038` | 250 KB/s | 4,891 | finished 2026-12-25 14:31, exit 0 |
+
+- **The cap.** The owner raised it to 250 KB/s on 2026-12-24. GCP's documented example is 125 KB/s. The protocol fixes no rate. The server gave about 232 KB/s.
+- **The interruptions changed no file.** A fetched day is recorded with its sha256 and is not asked for again. The day in flight when a run stopped was fetched whole by the next run. The manifest holds one line for each of the span's days.
+- **Atlas's login node is not used for this again.** It kills old processes hourly. Vanda's compute nodes reach the internet, so a long fetch runs there as a batch job.
+
+**The result.**
+
+| | days |
+|---|---|
+| in the span, 2000-01-01 to 2015-12-31 | 5,844 |
+| fetched | 5,816 (25,942,128,628 bytes) |
+| absent (404) | 27, each listed in `docs/archive_days_not_held.csv` |
+| refused for its body | 1: 2014-01-01, 46 bytes, listed there as unreadable with that size |
+| failed otherwise | 0 |
+
+- No day the record lists as not held was served. The driver reads the span as cleanable.
+- With the tuning set (2026-12-16) the raw directory holds 6,330 daily files. The manifest's sha256 is `39d42175a9a58bc13db4cee3b3b75a07319c6c0ae7af004c8406cace12b2458c`.
+- **Two copies, each hash checked.** The working copy is on Vanda's scratch space, which compute nodes can read. The master copy is in project storage. All 6,330 files in each match the manifest's sha256 and size.
+
+**What was looked at.** Counts, sizes, hashes and dates. No daily file was opened beyond hashing its bytes, and no trial value was read.
+
+**What this does not establish.**
+- **Anything about the data's content.** The next read is the pseudorandom clone of the main set (§6.8 item 5 (a-iv)), which the Lock-in clause puts first.
+- **That the served files are whole days.** The cleaning counts each day's seconds.
