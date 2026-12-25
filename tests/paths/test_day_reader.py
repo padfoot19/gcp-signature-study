@@ -124,6 +124,30 @@ def test_a_stretch_with_no_egg_is_build_windows_empty_window(archive: Path) -> N
     assert want.egg_ids == () and _same(want, DayReader(archive).window(start, 60))
 
 
+@pytest.mark.parametrize("silent", [True, False])
+@pytest.mark.parametrize("empty_second", [True, False])
+def test_eggs_that_begin_in_descending_order_are_left_to_build_window(
+    tmp_path: Path, silent: bool, empty_second: bool
+) -> None:
+    """With an egg that delivers nothing, build_window lays such a window out by column."""
+    seconds, egg = (x.ravel() for x in np.meshgrid(np.arange(60), np.arange(1, 12), indexing="ij"))
+    trials = np.random.default_rng(0).binomial(200, 0.5, seconds.size).astype(np.float32)
+    trials[seconds < 11 - egg] = np.nan
+    trials[(silent & (egg == 11)) | (empty_second & (seconds == 40))] = np.nan
+    stamps = int(START.timestamp()) * 10**9 + seconds * 10**9
+    table = {
+        "timestamp": pa.array(stamps).cast(pa.timestamp("ns", tz="UTC")),
+        "egg_id": egg.astype(np.int32),
+        "trial_sum": pa.array(trials),
+        "out_of_bound": np.nan_to_num(trials, nan=100.0) >= 145,
+        "rotten": np.zeros(egg.size, dtype=bool),
+    }
+    pq.write_table(pa.table(table, schema=PARQUET_SCHEMA), tmp_path / "2010.parquet")
+    want, reader = build_window(tmp_path, START, 60), DayReader(tmp_path)
+    assert want.trial_sums.flags.f_contiguous == silent, "the fixture lost its case"
+    assert _same(want, reader.window(START, 60)) and reader.fell_back == 1
+
+
 def test_it_does_not_call_build_window_for_a_plain_window(
     archive: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

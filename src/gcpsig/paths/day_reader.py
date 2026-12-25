@@ -194,6 +194,12 @@ class DayReader:
         active = np.flatnonzero(~np.isnan(values).all(axis=0))
         if active.size == 0:
             return None
+        begins = np.argmin(np.isnan(values[:, active]), axis=0)
+        if active.size > 1 and (np.diff(begins) < 0).all():
+            # build_window's arrays may be laid out by column here. Where an egg has no trial, its
+            # pivot orders the others by their first trial and then sorts them, and pandas reverses
+            # an exactly descending order as a view. A sum over eggs can then differ in its last bits.
+            return None
         trial_sums = np.array(values[:, active], order="C")
         return Window(
             t_start=start,
