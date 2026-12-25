@@ -59,6 +59,27 @@ def bound(module: ModuleType, name: str, value: Any) -> Iterator[None]:
         setattr(module, name, before)
 
 
+class UnlikeRegisteredError(RuntimeError):
+    """Something read ahead is not what the registered function gives: the run stops.
+
+    Unlike any other error in a process, this one is never answered by making the call again.
+    """
+
+
+@contextlib.contextmanager
+def left_to_the_run() -> Iterator[None]:
+    """Drop an error met ahead of the registered run, which meets it in its own place.
+
+    :class:`UnlikeRegisteredError` is not dropped.
+    """
+    try:
+        yield
+    except UnlikeRegisteredError:
+        raise
+    except Exception:
+        return
+
+
 class Shared:
     """The large objects every call of a run reads, sent to each process once.
 
@@ -130,6 +151,8 @@ def _call(function: Callable[..., Any], sent: bytes) -> bytes | None:
     args, kwargs = _read(sent, _SHARED)
     try:
         value = function(*args, **kwargs)
+    except UnlikeRegisteredError:
+        raise
     except Exception:  # the registered run meets it in its own place, and raises it there
         return None
     left = [rng.bit_generator.state for rng in _streams(args, kwargs)]
@@ -311,7 +334,7 @@ def run_ahead(
         for i, a in enumerate(ahead):
             held.enter_context(bound(a.module, a.name, noting(i)))
         # A stand-in can stop the run part-way; what was noted by then is computed.
-        with contextlib.suppress(Exception):
+        with left_to_the_run():
             run()
     answers: list[dict[bytes, bytes | None]] = []
     for i, function in enumerate(registered):

@@ -22,7 +22,7 @@ from collections.abc import Callable, Sequence
 import numpy as np
 import numpy.typing as npt
 
-from gcpsig.many_core import ManyCore
+from gcpsig.many_core import ManyCore, UnlikeRegisteredError
 from gcpsig.mmd.permutation import PermutationResult, permutation_test
 
 F64 = npt.NDArray[np.float64]
@@ -34,13 +34,13 @@ def require_same_observed(here: Sequence[float], there: Sequence[Sequence[float]
 
     Raises
     ------
-    RuntimeError
+    UnlikeRegisteredError
         If any process's value differs from this one's in any bit.
     """
     mine = np.asarray(here, dtype=np.float64).tobytes()
     unlike = sum(np.asarray(t, dtype=np.float64).tobytes() != mine for t in there)
     if unlike:
-        raise RuntimeError(
+        raise UnlikeRegisteredError(
             f"{unlike} of {len(there)} processes computed another observed statistic than this one"
         )
 

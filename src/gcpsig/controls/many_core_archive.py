@@ -38,7 +38,7 @@ from gcpsig.acquisition.clean import CleanReport, YearSummary
 from gcpsig.acquisition.day_of_year import DayStatistic
 from gcpsig.controls.many_core_scan import calls_ahead
 from gcpsig.controls.pseudorandom_clone import CloneFileReport, CloneReport
-from gcpsig.many_core import ManyCore, Tally, bound
+from gcpsig.many_core import ManyCore, Tally, bound, left_to_the_run
 
 # ------------------------------------------------------------------------------------ the clone
 
@@ -129,7 +129,7 @@ def clean_by_year(
     # With no summary to add up, the noting run stops at its report.
     with (
         bound(clean, "_process_year", lambda **arguments: noted.append(arguments)),
-        contextlib.suppress(Exception),
+        left_to_the_run(),
     ):
         registered(raw_dir, out_dir, **options)
     if len(noted) < 2:

@@ -6143,7 +6143,8 @@ commitments:
       events the blocks rebuilt here before Phase 5's matches are drawn, its events the matches
       after) and --workers N (lagged_period_triples: one spawn pool over blocks, no task limit,
       triples alone held; the record byte-identical at one worker and two). The job runs at
-      ncpus=8 with --workers "$NCPUS", requires PHASE5_RECORD, keeps the 168-h walltime, and is
+      ncpus=8 (72 since 2026-12-26, branch s1-many-core, where the central half shares the
+      processes too) with --workers "$NCPUS", requires PHASE5_RECORD, keeps the 168-h walltime, and is
       re-priced from the 2026-12-04 and 2026-12-05 measurements (about 97 to 154 h of wall on
       Vanda where the period half runs). The record (schema 2) carries the Phase-5 record read and
       the period half or why not; the composer validates its form, ties the Phase-5 record to the
@@ -14558,6 +14559,10 @@ commitments:
     wired_into:
       - scripts/study1_phase4_run.py
     note: >
+      2026-12-26 (branch s1-many-core): the job cuts the main set into 209 chunks of 28 days in one
+      block on one node, where the notes below say 64 chunks in six blocks, and reads a day's rows
+      once (--read-by-day, gcpsig.controls.many_core_scan). The scores do not depend on the cut.
+      .
       2026-12-06, THE VERDICT NAMES THE PHASE-1 VERDICT IT WAS RELEASED ON (branch s1-standing-b1,
       agent 16, item 2; agent 14's item 3, option a). write_run_verdict writes the fit record's
       phase1_verdict_seen (the hold's record: path, sha256, commit, span) beside the envelope's

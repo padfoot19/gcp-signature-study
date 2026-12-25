@@ -15,6 +15,7 @@ import os
 import re
 import shutil
 from collections.abc import Callable, Iterator
+from dataclasses import replace
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
@@ -31,7 +32,8 @@ from gcpsig.controls import phase4_arms
 from gcpsig.controls import phase4_scan_run as scan_run
 from gcpsig.controls.phase4_run import VERDICT_FILE
 from gcpsig.controls.synthetic import BinomialNullGenerator, PseudoArchiveEmitter
-from gcpsig.paths.window import build_window
+from gcpsig.paths.day_reader import DayReader
+from gcpsig.paths.window import Window, build_window
 from tests.controls import test_phase4_arms as arms_tests
 from tests.controls import test_phase4_run_driver as run_tests
 from tests.controls.test_phase4_arms import EL, OOB, adrv
@@ -141,6 +143,7 @@ def numbers(pattern: str, printed: str) -> tuple[int, ...]:
 
 POOL = r"^(\d+) process.* noted (\d+), read (\d+), in place (\d+)"
 READS = r"^(\d+) process\(es\) read (\d+) windows from (\d+) row groups decoded, and (\d+) by"
+CHECKED = r"by build_window; (\d+) of those cut were built by it too, the same"
 
 
 def test_the_fit_and_the_scan_are_the_registered_ones(
@@ -186,6 +189,27 @@ def test_the_fit_and_the_scan_are_the_registered_ones(
     }
     assert (processes, cut + left, left) == (2, 517, len(apart - held))
     assert decoded == 2
+    # Each process reads one day and checks its first window and every hundredth after it.
+    assert 5 <= numbers(CHECKED, printed)[0] <= 7
+
+
+def test_a_reader_that_is_not_the_registered_one_stops_the_scan(
+    dry: DryRun, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    assert dry.fit() == 0
+    cut = DayReader._cut
+
+    def wrong(self: DayReader, *args: Any) -> Window | None:
+        window = cut(self, *args)
+        return None if window is None else replace(window, trial_sums=window.trial_sums + 1)
+
+    monkeypatch.setattr(DayReader, "_cut", wrong)
+    assert dry.scan("--workers", "2", "--read-by-day") != 0
+    assert not (dry.out / "rep00/block_00.json").exists()
+    for extra in ((), ("--workers", "2")):  # read as registered, the same scan runs
+        assert dry.scan(*extra) == 0
+        shutil.rmtree(dry.out)
+        assert dry.fit() == 0
 
 
 def test_a_window_that_raises_raises_in_its_own_place(dry: DryRun) -> None:
@@ -239,12 +263,12 @@ def test_a_forked_process_opens_a_reader_of_its_own(emitted: Path) -> None:
     with mcs.windows_by_day(1, scan_module) as reads:
         assert _read(job) == (os.getpid(), want)
         (mine,) = mcs._READERS.values()
-        assert reads.counts[:] == [1, 1, 0, 1]
+        assert reads.counts[:] == [1, 1, 0, 1, 1]
         with multiprocessing.get_context("fork").Pool(1) as pool:
             process, got = pool.apply(_read, (job,))
         assert got == want and process != os.getpid()
         # A second process, and a second decoding: the row group this one holds was not used.
-        assert reads.counts[:] == [2, 2, 0, 2]
+        assert reads.counts[:] == [2, 2, 0, 2, 2]
         assert mine.cut == 1
     assert mcs._READERS == {}
 

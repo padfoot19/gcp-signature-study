@@ -7,6 +7,7 @@ one egg and second, an egg reporting on one day alone, and row groups that split
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -17,6 +18,7 @@ import pyarrow.parquet as pq
 import pytest
 
 from gcpsig.acquisition.clean import PARQUET_SCHEMA
+from gcpsig.many_core import UnlikeRegisteredError
 from gcpsig.paths import day_reader as reader_module
 from gcpsig.paths.day_reader import DayReader
 from gcpsig.paths.window import Window, build_window
@@ -148,15 +150,55 @@ def test_eggs_that_begin_in_descending_order_are_left_to_build_window(
     assert _same(want, reader.window(START, 60)) and reader.fell_back == 1
 
 
-def test_it_does_not_call_build_window_for_a_plain_window(
+def test_one_plain_window_in_a_hundred_is_built_by_build_window_too(
     archive: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    def refused(*_: Any, **__: Any) -> Any:
-        raise AssertionError("the registered reader was called")
+    """The first, the 101st and the 201st; the others call it for nothing."""
+    built: list[datetime] = []
 
-    want = build_window(archive, START, 900)
-    monkeypatch.setattr(reader_module, "build_window", refused)
-    assert _same(want, DayReader(archive).window(START, 900))
+    def counted(directory: Path, start: datetime, seconds: int, **options: Any) -> Window:
+        built.append(start)
+        return build_window(directory, start, seconds, **options)
+
+    monkeypatch.setattr(reader_module, "build_window", counted)
+    reader = DayReader(archive)
+    starts = [START + timedelta(seconds=60 * i) for i in range(201)]
+    for start in starts:
+        reader.window(start, 60)
+    assert built == [starts[0], starts[100], starts[200]]
+    assert (reader.cut, reader.checked, reader.fell_back) == (201, 3, 0)
+
+
+def _by_column(window: Window) -> Window:
+    return replace(window, trial_sums=np.asfortranarray(window.trial_sums))
+
+
+def _one_trial_more(window: Window) -> Window:
+    trials = window.trial_sums.copy()
+    trials.flat[np.flatnonzero(window.valid_mask)[0]] += 1
+    return replace(window, trial_sums=trials)
+
+
+def _another_roster(window: Window) -> Window:
+    return replace(window, roster_egg_ids=(*(window.roster_egg_ids or ()), 999))
+
+
+@pytest.mark.parametrize("changed", [_by_column, _one_trial_more, _another_roster])
+def test_a_window_that_is_not_build_windows_stops_the_reader(
+    archive: Path, monkeypatch: pytest.MonkeyPatch, changed: Any
+) -> None:
+    """It gives nothing afterwards either: the windows between two checks are not to be trusted."""
+    cut = DayReader._cut
+
+    def wrong(self: DayReader, *args: Any) -> Window | None:
+        window = cut(self, *args)
+        return None if window is None else changed(window)
+
+    monkeypatch.setattr(DayReader, "_cut", wrong)
+    reader = DayReader(archive)
+    for start in (START, START + timedelta(hours=1)):
+        with pytest.raises(UnlikeRegisteredError):
+            reader.window(start, 60)
 
 
 def test_it_keeps_no_more_groups_than_asked(archive: Path) -> None:

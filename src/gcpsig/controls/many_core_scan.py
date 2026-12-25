@@ -43,7 +43,7 @@ from typing import Any
 
 from gcpsig.anomaly import scan as scan_module
 from gcpsig.anomaly.scan import HoldoutFit, ScoredWindow, Unscored, WindowFeatures
-from gcpsig.many_core import ManyCore, Tally, bound
+from gcpsig.many_core import ManyCore, Tally, bound, left_to_the_run
 from gcpsig.paths.day_reader import DayReader
 from gcpsig.paths.window import Window
 
@@ -78,8 +78,8 @@ def calls_ahead(
 class DayReads:
     """What the processes of a scan read, counted in memory they share."""
 
-    #: Processes that read, windows cut from a day's rows, windows left to ``build_window``, and
-    #: row groups decoded.
+    #: Processes that read, windows cut from a day's rows, windows left to ``build_window``, row
+    #: groups decoded, and windows cut and then built by ``build_window`` too.
     counts: SynchronizedArray[int]
 
     def add(self, *more: int) -> None:
@@ -90,10 +90,10 @@ class DayReads:
 
     def log(self) -> str:
         """Return one line for the job's log."""
-        processes, cut, left, decoded = self.counts[:]
+        processes, cut, left, decoded, checked = self.counts[:]
         return (
             f"{processes} process(es) read {cut} windows from {decoded} row groups decoded, and "
-            f"{left} by build_window"
+            f"{left} by build_window; {checked} of those cut were built by it too, the same"
         )
 
 
@@ -111,10 +111,10 @@ def read_window(
     if (process, directory) not in _READERS:
         _READERS[process, directory] = DayReader(directory)
     reader = _READERS[process, directory]
-    before = reader.cut, reader.fell_back, reader.decoded
+    before = reader.cut, reader.fell_back, reader.decoded, reader.checked
     window = reader.window(t_start, duration_seconds, **options)
     if _READS is not None:
-        after = reader.cut, reader.fell_back, reader.decoded
+        after = reader.cut, reader.fell_back, reader.decoded, reader.checked
         _READS.add(int(new), *(b - a for a, b in zip(before, after, strict=True)))
     return window
 
@@ -134,7 +134,7 @@ def windows_by_day(workers: int, module: ModuleType) -> Iterator[DayReads]:
     """
     global _READS
     ManyCore(workers)
-    reads = DayReads(multiprocessing.get_context("fork").Array("q", 4))
+    reads = DayReads(multiprocessing.get_context("fork").Array("q", 5))
     _READS = reads
     try:
         with bound(module, "build_window", read_window):
@@ -193,7 +193,7 @@ def fit_by_day(
         return Unscored.NO_FEATURE
 
     # Left with no window to fit on, the noting run stops there.
-    with tempfile.TemporaryDirectory() as scratch, contextlib.suppress(Exception):
+    with tempfile.TemporaryDirectory() as scratch, left_to_the_run():
         if Path(holdout_cache_dir).is_dir():
             shutil.copytree(holdout_cache_dir, scratch, dirs_exist_ok=True)
         fit(note, scratch)

@@ -20,7 +20,9 @@ import numpy as np
 import pytest
 
 from gcpsig.eventset.index import build_archive_index
-from gcpsig.many_core import ManyCore
+from gcpsig.many_core import ManyCore, UnlikeRegisteredError
+from gcpsig.paths.day_reader import DayReader
+from gcpsig.paths.window import Window
 from gcpsig.supervised.phase3 import driver as driver_module
 from gcpsig.supervised.phase3 import features as features_module
 from gcpsig.supervised.phase3 import gate as gate_module
@@ -160,6 +162,37 @@ def test_the_run_is_the_registered_one(
     for name in ("_block", gate):
         noted, read, in_place = did[name]
         assert noted == read > 0 == in_place, name
+
+
+class _ReadsWrong(mc.SharedArchive):
+    """The run's shared objects, with a reader that gives one trial more in each process."""
+
+    def start(self) -> None:
+        super().start()
+        cut = DayReader._cut
+
+        def wrong(self: DayReader, *args: Any) -> Window | None:
+            window = cut(self, *args)
+            return None if window is None else replace(window, trial_sums=window.trial_sums + 1)
+
+        setattr(DayReader, "_cut", wrong)  # noqa: B010
+
+
+def test_a_reader_that_is_not_the_registered_one_stops_the_run(
+    setting: dict[str, Any],  # noqa: F811
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("OMP_NUM_THREADS", "1")
+    monkeypatch.setenv("OPENBLAS_NUM_THREADS", "1")
+    shared = _ReadsWrong(setting["index"], setting["registry"], tmp_path)
+    with ManyCore(2, shared) as wrong, pytest.raises(UnlikeRegisteredError):
+        mc.prepare_on_many_cores(
+            wrong,
+            lambda: driver_module.prepare_phase3(
+                setting["dir"], setting["registry"], **setting["common"]
+            ),
+        )
 
 
 def test_the_names_are_the_registered_functions_again_afterwards(pool: Any) -> None:

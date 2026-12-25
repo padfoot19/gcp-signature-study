@@ -32,7 +32,7 @@ import numpy.typing as npt
 
 from gcpsig.acquisition._gcp_format import UNSYNCHRONISED_EGGS
 from gcpsig.eventset.match_ahead import matches_by_event
-from gcpsig.many_core import Ahead, ManyCore, bound, run_ahead
+from gcpsig.many_core import Ahead, ManyCore, UnlikeRegisteredError, bound, run_ahead
 from gcpsig.mmd.permutation import PermutationResult
 from gcpsig.network import inputs as inputs_module
 from gcpsig.network import phase5 as phase5_module
@@ -87,7 +87,7 @@ def _read_windows(source: ArchiveWindows, spans: Sequence[tuple[datetime, int]])
 
 
 def _read_tiles(
-    source: ArchiveWindows, starts: Sequence[datetime], options: dict[str, Any]
+    source: Callable[[datetime, int], Window], starts: Sequence[datetime], options: dict[str, Any]
 ) -> list[tuple[npt.NDArray[np.float64], tuple[int, ...]] | None]:
     """Return each tile's triple and the eggs left out of it, ``None`` where its read raised."""
     out: list[tuple[npt.NDArray[np.float64], tuple[int, ...]] | None] = []
@@ -100,6 +100,8 @@ def _read_tiles(
                     zero_variance_eggs(tile),
                 )
             )
+        except UnlikeRegisteredError:
+            raise
         except Exception:  # the registered run meets it in its own place, and rules on it there
             out.append(None)
     return out
@@ -121,6 +123,8 @@ def _over_tiles(
     for start in starts:
         try:
             out.append(function(window_of(start, pr.TILE_SECONDS), *args, **options))
+        except UnlikeRegisteredError:
+            raise
         except Exception:  # the registered run meets it in its own place, and raises it there
             out.append(None)
     return out

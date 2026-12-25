@@ -9,7 +9,15 @@ from typing import Any
 import numpy as np
 import pytest
 
-from gcpsig.many_core import Ahead, ManyCore, Shared, bound, run_ahead
+from gcpsig.many_core import (
+    Ahead,
+    ManyCore,
+    Shared,
+    UnlikeRegisteredError,
+    bound,
+    left_to_the_run,
+    run_ahead,
+)
 
 # A module of made-up registered functions, which a run calls by its module's names.
 registered = types.ModuleType("registered")
@@ -18,6 +26,8 @@ registered = types.ModuleType("registered")
 def scaled(x: float, *, by: float) -> float:
     if x < 0:
         raise ValueError(f"negative: {x}")
+    if x == 99:
+        raise UnlikeRegisteredError("read ahead, and not the registered one")
     return x * by
 
 
@@ -74,6 +84,22 @@ def test_a_call_that_raises_raises_in_its_own_place(pool: ManyCore) -> None:
     with pytest.raises(ValueError, match=r"negative: -3\.0"):
         run_ahead(pool, run, [SCALED])
     assert seen[4:] == [1.0, 2.0]
+
+
+def test_a_reading_unlike_the_registered_one_stops_the_run(pool: ManyCore) -> None:
+    """The call is not made again in place, whether a process met it or the noting run did."""
+    called: list[float] = []
+
+    def run() -> None:
+        called.append(vars(registered)["scaled"](99.0, by=0.1))
+
+    with pytest.raises(UnlikeRegisteredError):
+        run_ahead(pool, run, [SCALED])
+    assert called == [0.0]  # the noting run's stand-in alone
+    with pytest.raises(UnlikeRegisteredError), left_to_the_run():
+        scaled(99.0, by=0.1)
+    with left_to_the_run():
+        scaled(-1.0, by=0.1)
 
 
 def test_a_stream_is_left_where_the_function_leaves_it(pool: ManyCore) -> None:

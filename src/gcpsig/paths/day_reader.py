@@ -9,8 +9,12 @@ the ``(second, egg)`` grid and cuts each window from it.
 memory order included, since a reduction over an array sums in memory order. Wherever the archive
 is not the plain grid this module assumes (two rows for one egg and second, a timestamp off the
 whole second, a row group with no time range, no egg reporting, a window reaching into a second
-year), it calls ``build_window`` itself. So it changes how long a window takes and nothing else
-(``docs/optimization_ledger.md``).
+year), it calls ``build_window`` itself.
+
+**It is checked in every run, on that run's archive.** The first window a reader cuts and every
+hundredth after it are built by ``build_window`` too, and a difference in any byte stops the run
+(:class:`~gcpsig.many_core.UnlikeRegisteredError`), whichever process met it. So it changes how
+long a window takes and nothing else (``docs/optimization_ledger.md``).
 """
 
 from __future__ import annotations
@@ -19,7 +23,7 @@ from collections import OrderedDict
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Final
+from typing import Any, Final
 
 import numpy as np
 import numpy.typing as npt
@@ -27,6 +31,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 
 from gcpsig.acquisition._gcp_format import UNSYNCHRONISED_EGGS
+from gcpsig.many_core import UnlikeRegisteredError
 from gcpsig.paths.window import Window, build_window
 
 _NS: Final[int] = 1_000_000_000
@@ -35,6 +40,24 @@ _COLUMNS: Final[tuple[str, ...]] = ("timestamp", "egg_id", "trial_sum", "out_of_
 #: A row group spanning more seconds than this is not held as a grid: a day's rows are the most
 #: the cleaning writes to one (:mod:`gcpsig.acquisition.clean` writes a table a day).
 _LONGEST: Final[int] = 86_400
+#: One window in this many is built by ``build_window`` too, the first among them.
+_CHECK_EVERY: Final[int] = 100
+
+
+def _same(a: Window, b: Window) -> bool:
+    """Whether two windows are equal and their arrays the same bytes in the same order."""
+    pairs: tuple[tuple[Any, Any], ...] = (
+        (a.trial_sums, b.trial_sums),
+        (a.valid_mask, b.valid_mask),
+        (a.out_of_bound, b.out_of_bound),
+    )
+    return a == b and all(
+        x.dtype == y.dtype
+        and x.flags.c_contiguous == y.flags.c_contiguous
+        and x.flags.f_contiguous == y.flags.f_contiguous
+        and x.tobytes() == y.tobytes()
+        for x, y in pairs
+    )
 
 
 @dataclass(frozen=True, eq=False)
@@ -67,8 +90,10 @@ class DayReader:
         self._keep = pieces
         self._years: dict[int, _Year | None] = {}
         self._held: OrderedDict[tuple[int, int], _Piece | None] = OrderedDict()
-        #: Row groups decoded, windows cut from them, and windows left to ``build_window``.
-        self.decoded = self.cut = self.fell_back = 0
+        #: Row groups decoded, windows cut from them, windows left to ``build_window``, and windows
+        #: cut and then built by it too.
+        self.decoded = self.cut = self.fell_back = self.checked = 0
+        self._unlike: str | None = None
 
     def _year(self, year: int) -> _Year | None:
         """Return the year's file and its row groups' seconds, or ``None`` if one has no range."""
@@ -134,12 +159,29 @@ class DayReader:
         *,
         excluded_eggs: frozenset[int] = UNSYNCHRONISED_EGGS,
     ) -> Window:
-        """Return ``build_window(processed_dir, t_start, duration_seconds, ...)``."""
+        """Return ``build_window(processed_dir, t_start, duration_seconds, ...)``.
+
+        Raises
+        ------
+        UnlikeRegisteredError
+            If a window checked here was not ``build_window``'s, now or at an earlier call.
+        """
+        if self._unlike is not None:
+            raise UnlikeRegisteredError(self._unlike)
         cut = self._cut(t_start, duration_seconds, excluded_eggs)
         if cut is None:
             self.fell_back += 1
             return build_window(self._dir, t_start, duration_seconds, excluded_eggs=excluded_eggs)
         self.cut += 1
+        if (self.cut - 1) % _CHECK_EVERY == 0:
+            self.checked += 1
+            whole = build_window(self._dir, t_start, duration_seconds, excluded_eggs=excluded_eggs)
+            if not _same(cut, whole):
+                self._unlike = (
+                    f"the window of {duration_seconds} s from {t_start.isoformat()} cut from its "
+                    "day is not the one build_window reads"
+                )
+                raise UnlikeRegisteredError(self._unlike)
         return cut
 
     def _cut(

@@ -8,18 +8,19 @@ from __future__ import annotations
 
 import os
 from collections.abc import Iterator
-from datetime import date
+from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any
 
 import numpy as np
 import pytest
 
-from gcpsig.many_core import ManyCore
+from gcpsig.many_core import ManyCore, UnlikeRegisteredError
 from gcpsig.network import inputs as inputs_module
 from gcpsig.network import many_core as mc
 from gcpsig.network import phase5 as phase5_module
 from gcpsig.network import phase5_run as run
+from gcpsig.paths.window import Window
 from tests.network.test_phase5_run import (  # noqa: F401
     FIRST,
     LAST,
@@ -139,6 +140,22 @@ def test_the_names_are_the_registered_functions_again_afterwards(pool: ManyCore)
         assert run.window_source is mc.ArchiveWindows
         raise ZeroDivisionError
     assert [dict(vars(m)) for m in (run, inputs_module, phase5_module)] == before
+
+
+def test_a_tile_unlike_the_registered_one_is_not_left_to_the_run() -> None:
+    def unlike(t_start: datetime, seconds: int, /) -> Window:
+        raise UnlikeRegisteredError("read ahead, and not the registered one")
+
+    def unread(t_start: datetime, seconds: int, /) -> Window:
+        raise ValueError("no such window")
+
+    starts = [datetime(2010, 1, 25, tzinfo=UTC)]
+    assert mc._read_tiles(unread, starts, {}) == [None]
+    assert mc._over_tiles(len, unread, starts, (), {}) == [None]
+    with pytest.raises(UnlikeRegisteredError):
+        mc._read_tiles(unlike, starts, {})
+    with pytest.raises(UnlikeRegisteredError):
+        mc._over_tiles(len, unlike, starts, (), {})
 
 
 def test_one_worker_replaces_nothing() -> None:
