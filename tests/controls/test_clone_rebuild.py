@@ -15,6 +15,7 @@ from typing import Any
 
 import pytest
 
+from gcpsig.controls.clone_rebuild import CloneComparison, compare_hashes
 from gcpsig.controls.pseudorandom_clone import CLONE_MARKER_NAME
 from tests.controls.test_many_core_archive import (
     DAYS,
@@ -122,3 +123,15 @@ def test_a_record_is_written_once(builds: Builds) -> None:
     with pytest.raises(SystemExit):
         drv.main(["--earlier", str(builds[0]), "--later", str(builds[1]), "--out", str(out)])
     assert out.read_text() == "{}"
+
+
+def test_the_comparison_ends_at_the_earlier_builds_last_file() -> None:
+    """Worked by hand: ``b`` differs, ``c`` is in the earlier alone, ``d`` in the later alone, and
+    what the later holds after ``e`` is counted and not compared."""
+    earlier = {"a": "1", "b": "2", "c": "3", "e": "5"}
+    later = {"a": "1", "b": "9", "d": "4", "e": "5", "f": "6", "g": "7"}
+    found = compare_hashes(earlier, later)
+    assert found == CloneComparison(2, ("b",), ("c",), ("d",), "e", 2)
+    assert not found.same
+    assert compare_hashes({"a": "1"}, later) == CloneComparison(1, (), (), (), "a", 5)
+    assert compare_hashes({"a": "1"}, later).same
