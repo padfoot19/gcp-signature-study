@@ -2220,3 +2220,30 @@ The error list names 66 egg-days in this span. Egg 1026 has a column in the serv
 **What this does not establish.**
 - **Anything about the data's content.** The next read is the pseudorandom clone of the main set (§6.8 item 5 (a-iv)), which the Lock-in clause puts first.
 - **That the served files are whole days.** The cleaning counts each day's seconds.
+
+---
+
+## 2026-12-26 — after K: the registered parser refuses two of the main set's 5,816 files, 2012-11-12 and 2012-11-13, whose header declares a trial size of 32; the other 5,814 are read whole
+
+**Status of analysis at time of measurement:** after K (`c88065ad`). No scan, cleaning or test of the main set had been run, and no quantity computed from a trial value of it.
+
+**What happened.** The build of the main set's pseudorandom clone (Vanda `1841887`, at `f1e88885`, started 2026-12-25 22:48) stopped at 09:17 on 2026-12-26: `basketdata-2012-11-12.csv.gz`, line 4, "type-10 trial size is 32, expected 200". It had written the daily files of 2000-01-01 to 2012-11-11, 4,690 of them. Phase 1's cleaning reads a file with the same parser, so it would have stopped there too.
+
+**The check.** The owner allowed one pass over every main-set file, to find all that the parser refuses at once. A script that is not registered (kept with the job's log; sha256 `c29b72c3ba6f877027023bc5d0379dbad412ea42fb3eff9b95b28bc64f26757e`) called the registered parser, `load_raw_day`, on each file and kept whether it was refused. For a refused file it kept the line, the kind of fault with every number and quoted text masked, and the trial size declared. A file refused for that size alone was read again with that one check passed over, to find any fault behind it. Vanda `1845997`, 36 processes, 4 minutes.
+
+| | files |
+|---|---|
+| read whole | 5,814, each declaring 200 |
+| refused | 2: 2012-11-12 and 2012-11-13, each for a declared trial size of 32 |
+| refused for another fault, at the first reading or the second | 0 |
+
+- **The days.** No event's window touches either. The nearest are #431, which ends on 2012-11-07, and #432, on 2012-11-29. The two days could enter only as baselines, Phase 4's windows and the days its null shifts over.
+- **A likely cause, not established.** GCP's published error list marks egg 224 as bad from 2012-11-12 with no end, and both of §4.2's and §8's lists remove it from then on. The two files are about the size of the days beside them (4.66 and 4.67 MB; 4.60 and 4.68 MB), where a file whose trials were all of 32 bits would hold fewer digits. One egg's setting may have reached the header. Whether every other egg's trials are of 200 bits cannot be told without reading their values.
+
+**What was looked at.** The names, sizes and declared trial sizes above. The parser read every file's values in memory, as the clone's build does, and none was printed, kept or summed.
+
+**What this does not establish.**
+- **That the other files' values are sound.** It says that they are well formed.
+- **That the cleaning takes every file.** It makes checks of its own, on each day's seconds and on values out of range.
+
+---

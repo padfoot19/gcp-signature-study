@@ -2377,7 +2377,7 @@ commitments:
       directory's manifest, a fetched day with the sha256 and size of the file the server sent.
       completeness_report says which days of the span are missing and why (not requested, absent,
       failed), against the 31 days the server did not serve on 2026-11-07 and 2014-01-01's 46-byte
-      file (docs/archive_days_not_held.csv, s1-archive-days-not-held, its first 32 rows pinned to
+      file (docs/archive_days_not_held.csv, s1-archive-days-not-held, its 32 rows of that date pinned to
       docs/phase1_diagnostics.md 2026-11-07 as written). clean: the tuning set, or the whole span,
       from exactly the manifest's files for it, each checked against its sha256, into a new, empty
       directory; a day unrequested, or absent or failed other than as the record lists it, stops
@@ -2546,8 +2546,9 @@ commitments:
     source: >
       docs/pre_registration.md §4.1 ("Each request has one of three outcomes"; "The days the
       cleaned archive does not hold are listed in one data file outside the code"; "A listed day
-      passes when the server answers as the file records"), as amended by docs/amendments.md
-      2026-12-08 (first entry) and 2026-12-10 (ninth entry)
+      passes when the server answers as the file records"; "Two days are listed for what their files
+      declare"), as amended by docs/amendments.md 2026-12-08 (first entry), 2026-12-10 (ninth entry)
+      and 2026-12-26
     statement: >
       Each day's request is fetched (a file that reads to its end), absent (HTTP 404) or failed
       (anything else, a served file that does not read to its end among them), and a failed day is
@@ -2560,9 +2561,15 @@ commitments:
       listed absent, and for a day listed unreadable a body refused for its content, of the size
       the file records where it records one. Any other answer on a listed day is a failed request:
       it is asked for again, and if it persists it stops Phase 1 for that span until an amendment
-      records in the file what the server now does.
+      records in the file what the server now does. 2012-11-12 and 2012-11-13 are served whole and
+      declare a trial size of 32: listed as unreadable with that as the evidence, they are left out
+      by the main set's clone, both cleanings and section 7.8-D2's rosters, while each file is the
+      one fetched and declares that size.
     status: implemented
     symbols:
+      - gcpsig.controls.days_left_out.listed_days_left_out
+      - gcpsig.controls.days_left_out.listed_trial_sizes
+      - gcpsig.controls.days_left_out.declared_trial_size
       - gcpsig.acquisition.days_not_held.load_days_not_held
       - gcpsig.acquisition.days_not_held.parse_days_not_held
       - gcpsig.acquisition.days_not_held.DaysNotHeld
@@ -2578,10 +2585,17 @@ commitments:
       - tests/acquisition/test_days_not_held.py
       - tests/acquisition/test_phase1_run.py
       - tests/acquisition/test_phase1_run_driver.py
+      - tests/controls/test_days_left_out.py
+      - tests/controls/runners/test_era_check_driver.py
     wired_into:
       - src/gcpsig/acquisition/phase1_run.py
       - scripts/study1_phase1_run.py
+      - scripts/study1_phase4_run.py
+      - scripts/study1_era_check.py
     note: >
+      AMENDED AND BUILT 2026-12-26 (branch s1-many-core): the two days whose files declare a trial
+      size of 32. The registered modules are not edited: controls.days_left_out gives four of their
+      names a stand-in while the clone's step, the cleaning and the era check's cut run.
       FILED 2026-12-08 with the amendment (round 11, Opus K3 and the protocol half of Opus I3; the
       owner's B2 and C2 of 2026-12-07).
       AMENDED 2026-12-10 (ninth entry; the owner's question 7 (a) of set I): the builder's reading
@@ -2600,7 +2614,8 @@ commitments:
       day stops the span. KNOWN_ABSENT_DAYS and KNOWN_UNDERSIZED_DAYS are no longer constants:
       phase1_run's module __getattr__ reads them from the file at each access, kept because the
       measured script docs/drafts/study1_phase1_check2_records.py imports them
-      (docs/phase1_diagnostics.md 2026-12-07, second entry); they give the same 31 and 1 days.
+      (docs/phase1_diagnostics.md 2026-12-07, second entry); they gave the same 31 and 1 days, and
+      give 31 and 3 since 2026-12-26.
       KNOWN_UNDERSIZED_BYTES is gone. Mutation-checked at the call sites (_missing_why ignoring the
       record, the outcome, the size; reproduce reading another record).
       The truncated-gzip half (a served file that
@@ -14824,6 +14839,33 @@ commitments:
       seam §8's Phase-4 arms read their window features through (s1-phase4-section8-arms); left
       out, the primary run's, they read the archive as before, byte for byte against the two
       functions as they stood, kept verbatim in tests/anomaly/test_scan_features_seam.py.
+  - id: s1-main-set-clone-rebuild-comparison
+    study: 1
+    source: >
+      docs/amendments.md 2026-12-26; docs/pre_registration.md Lock-in clause ("A new
+      registration commit R‴ after K, for two files the parser refuses and for the run time of the
+      steps after K")
+    statement: >
+      The earlier registration commit's code stopped building the main set's pseudorandom clone at
+      the file of 2012-11-12. The clone built from the new K is compared, before its scan and by the
+      files' hashes, with the daily files that code had written, 2000-01-01 to 2012-11-11. If any
+      differs, the steps after K stop and the difference is reported.
+    status: implemented
+    symbols:
+      - gcpsig.controls.clone_rebuild.compare_with_unfinished
+      - gcpsig.controls.clone_rebuild.daily_hashes
+      - gcpsig.controls.clone_rebuild.compare_hashes
+    exercised_by:
+      - tests/controls/test_clone_rebuild.py
+    wired_into:
+      - scripts/study1_clone_compare.py
+    note: >
+      BUILT 2026-12-26 (branch s1-many-core), and not run: it runs once, after the new K. The job's
+      clone step (scripts/hpc/phase4/study1_phase4_run.pbs) does not build without EARLIER_RAW and
+      EARLIER_FILES, the number of files that build had written, runs it after the build, and
+      exits with its status, 4 where any file differs, so a scan that waits on the job does not
+      start (tests/controls/test_phase4_run_driver.py). The fit does not itself refuse without the
+      comparison's record: the run order is held by the job.
   - id: s1-phase4-pseudorandom-arms
     study: 1
     source: >

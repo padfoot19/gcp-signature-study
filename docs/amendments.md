@@ -16251,3 +16251,187 @@ It now reads:
 **Measurements affected:** none. No recorded measurement reads where a file is kept.
 
 **Status:** post-registration. Documents only: no file outside the documents directory changes. Filed on OSF with K's update, which quotes the new text. Decided by the protocol owner on 2026-12-23.
+
+---
+
+## 2026-12-26 — §4.1 and the Lock-in clause: two days whose files declare a trial size of 32 are left out, and a new registration commit carries that and lets the steps after K use many processes, their results the same to the byte
+
+**Status of analysis at time of amendment:** after K (`c88065addba1dabce9bbd9ee3eadc9d1bf48ab0a`, filed on OSF on 2026-12-23 as the registration's third update). The registration commit in force is R″ = `b124f83e2e2b4f28ab9375677052d14aa4d9d568`.
+- **Done since K:** the main set's daily files were fetched, the last on 2026-12-25, and their record of sizes and hashes checked. One step had started on them under R″: the build of the main set's pseudorandom clone (Vanda `1841887`). It replaces every trial value with a pseudorandom draw. It reads the real values for one purpose, the parser's check that each file is well formed, and computes no statistic of them. **It stopped on 2026-12-26, with 4,690 days written, at the file of 2012-11-12, which the parser refuses.**
+- **Then, with the owner's leave,** the registered parser was run once over all 5,816 files by a script that is not registered, to list every file it refuses. The script kept whether each file passed and, for a refused one, the line, the kind of fault and the trial size declared. It printed and kept no trial value (`docs/phase1_diagnostics.md` 2026-12-26).
+- **Not done:** no scan of the clone or of the main set, no cleaning of the main set, no check 2 of §11 (check 1 passed on 2026-12-15, on no main-set file), no part of Phases 3–5. No person has looked at a trial value of the main set, and no quantity has been computed from one.
+- **Found by:** the clone's build, for the two files. For the run time, pricing the steps after K at the main set's size, on made-up archives, on 2026-12-25 and 2026-12-26.
+- **Decided:** by the owner on 2026-12-26: the change of run time, then that both days are left out, then this text.
+- **What it moves.** Two of the main set's 5,844 days are missing that the protocol would have read, beside the 28 the server did not serve. No event falls on either. How the work of the steps after K is shared between processes also changes. No other value, rule, statistic, sample, random stream, shuffle count or file format does.
+
+**What the unamended protocol would have produced:** no result. R″'s code stops at the file of 2012-11-12, in the clone's build and again in the cleaning, and §4.1 gives no way past a file that is served whole and is refused. For the second change alone: the same results, to the byte, later. R″'s code runs most steps after K in one process, and a few in several (Phase 4's scan in six blocks of 12, the supplementaries' period half on 8, Test C in one-core blocks). On the main set that is weeks, Phase 3's record step alone about ten days, against an estimated two or three days with this change, waits in the queue left out.
+
+| step after K | as R″'s jobs would run it | on one 72-core node (this change) |
+|---|---|---|
+| the pseudorandom clone and its cleaning | about 16 h, one process | about 35 min |
+| Phase 1's cleaning, each of two lists | about 3.5 h, one process | about 16 min |
+| Phase 4's holdout fit, each of four runs | 6 h, one process | 2 min |
+| Phase 4's scan, each of four runs | 2 to 2.5 h, on six jobs of 12 cores | 2.3 h, on one node |
+| Phase 3's preparation, with the archive's index | about 40 h, one process | 11 to 17 min |
+| Phase 3's record step | about 10 days, one process | about 4 to 5 h, on 60 of its cores |
+| Phase 3's Test C, up to 600 blocks of one core | 8 to 13 h a block | unchanged: 3 to 5 h a block here, about 10 h for a contrast to a node |
+| Phase 5, three arms | 6 to 12 days, one process | 2 h, or 4 to 5 h (see below) |
+| §6.9's battery, with the matches it reads | about 40 h, one process | 25 to 40 min |
+| §7.8's supplementaries | 4 to 6 days, one process and eight | 1.3 to 3.2 h |
+
+The timings on the right are of made-up archives with the main set's days and events, one of 25 eggs a day and one of 65 (`docs/phase3_diagnostics.md` 2026-12-26). A range is the 25-egg and the 65-egg archive; Phase 5's longer time is an estimate, since that trial was ended after 80 minutes. The timings on the left are measured or estimated in the diagnostics that priced each step. They are for planning only: no result depends on them.
+
+**Sections affected:**
+- `pre_registration.md` §4.1: five sentences added, after "and that it was is reported" and the note that follows it.
+- `docs/archive_days_not_held.csv`, the file §4.1 names: two rows added.
+- `pre_registration.md`, the Lock-in clause: one paragraph added, after "A new registration commit R″ before K, for §9.4's ladder". The paragraphs before it are unchanged.
+- `pre_registration.md`, the header: the new commit's hash recorded after R″'s, in the same form, with this entry named beside it, in a commit of its own after it.
+- **No cascade into `proposal_v2.tex`:** it names neither the two days nor what is done with a file that is refused, and it states no wall time or process count for a step after K. The PDF is not rebuilt.
+- `proposal_study2.tex` is not affected; this is Study 1.
+
+**New text**, §4.1:
+
+> **Two days are listed for what their files declare** *(amendment 2026-12-26)*. The files of 2012-11-12 and 2012-11-13 are served whole, and their header declares a trial size of 32, where the main set's other 5,814 files declare 200. The parser refuses such a file. Both days are listed as unreadable, with that declaration as the evidence, and are left out wherever the daily files are read after K: by the main set's clone, by both cleanings and by §7.8-D2's rosters. A day is left out under this rule only while its file is the one the fetch recorded and declares the size the list gives. Any other file the parser refuses stops Phase 1, as before.
+
+**New rows**, `docs/archive_days_not_held.csv`:
+
+> `2012-11-12,unreadable,2026-12-26,header trial size 32 not 200`
+> `2012-11-13,unreadable,2026-12-26,header trial size 32 not 200`
+
+**New text**, the Lock-in clause, after the paragraph on R″:
+
+> **A new registration commit R‴ after K, for two files the parser refuses and for the run time of the steps after K** *(amendment 2026-12-26)*. The route above also carries the two changes of amendment 2026-12-26. R″'s code cannot complete the steps this clause orders after K: its parser refuses two of the main set's files, whose days §4.1 now leaves out. The second change lets those steps share their work between processes, and changes no result they write. The commit that carries both, R‴, is made, recorded, filed on OSF and checked as R′ is, with "the commit at which check 2 failed" read as the commit at which that amendment is made. A verdict K's lock record names carries over to it under the same rule. K′, the calibration commit made from R‴, stands for K, and its hash and manifest are filed on OSF, as K's were, before any step reads a main-set file from it. The steps this clause orders after K then run again from the first, the main-set clone's build, at K′ or at the commit that adds §7.8-D2's era freeze to it and nothing else. The main set's fetched files are kept: each cleaning holds every file it reads to the size and hash recorded when it was fetched. The one thing kept of what R″'s code made from them is the part of the main-set clone it had written when it stopped, the daily files up to 2012-11-11. The clone built from K′ is compared with it before its scan, by those files' hashes. If any differs, the steps stop and the difference is reported. This paragraph carries those two changes alone.
+
+**The first change: the two days.**
+1. **What the code does.** One new module (`gcpsig.controls.days_left_out`) gives the registered steps a stand-in for four names while they run: `phase1_run.read_manifest` and `era_freeze.read_manifest`, `phase1_run._missing_why`, and `pseudorandom_clone._source_files`. A listed day then reads as one whose file was refused for its content, which is what §4.1 already passes for 2014-01-01. The fetch's own record is not changed. The clone's step, the cleaning's and the era check's cut enter it, at any number of processes, and print the days left out; Phase 1's `status` enters it too, so that it reports the days as the cleaning does.
+2. **Its guard.** The day's file must be the one the fetch recorded, by its hash, and must declare the trial size listed. The list cannot name 200. Anything else stops the step.
+3. **How it was checked.** On made-up files, every file the clone's step and the cleaning write with a day left out this way is, byte for byte, what the registered code alone writes when the server answers 404 for that day (`tests/controls/test_days_left_out.py`). Each guard was removed in turn, and a test failed each time.
+4. **Chosen over:**
+   - **Reading both days with that one check passed over.** It would keep 0.03% more days, on the assumption that every egg but the one the error list already removes was recording 200-bit trials. Only the values could show that, and none may be read for it before check 2.
+   - **Changing the parser.** All 16 lock-in verdicts imported it, and each would have had to be run again.
+
+**The second change: the run time.**
+1. **The rule it is built to.** Every match, feature, statistic, shuffle, draw and p-value is computed by the registered function. The new code decides on which process and when. **One thing is computed by new code: the arrays of a window.**
+   - **The window reader.** The registered `build_window` decodes the parts of a year's file a window touches, up to a day's rows or more, again for every window. The new reader (`gcpsig.paths.day_reader`) decodes a day's rows once and cuts each window from them. It is used by Phase 3, Phase 4's fit and scan, Phase 5, the battery and the supplementaries. Where the rows are not a plain grid of one row an egg and second, it calls `build_window`.
+   - **How that reader is held to the registered one.** Its windows are compared with `build_window`'s in every field, by bytes and by memory order, in its tests. **They are also compared in every run on the main set:** the first window each process cuts, and about one in a hundred of the others, are built by `build_window` too, and a difference in any byte stops the run. Which of the others are checked depends on the window alone, so a run made again checks them again. A step stopped this way is not run again until the difference is explained, and what follows is decided by amendment. An error inside the new reader is not passed on: `build_window` is asked.
+   - **Most steps:** the registered driver is run once with a costly function replaced by one that only notes what it is given. The registered function is then called on each noted input by a pool of processes. The registered driver is run again, whole, and reads the answers.
+   - **How an answer is found:** by the exact bytes of the input it was computed from, or by the window, tile, block, day or perturbation it belongs to. Where a call raised an error, or its input was not noted, the registered function is run in place. The one exception is Phase 5's central windows: one that was not noted ends the run with an error.
+   - **§4.5's matching:** the registered match is run on each window with the candidates that pass its rules picked out ahead, by the registered rule, on many processes.
+   - **The permutation tests of Tests A and D, and §6.9.4's:** the registered permutation test is run on the samples' row numbers, so its own shuffles say which rows each group holds. Each process computes the registered statistic for its share of those shuffles. The registered test is then run reading those values. **Test B** has its own loop of shuffles, and is shared the same way, its registered statistic computed for each process's share. Every process also computes the observed statistic, and a difference in any bit stops the run.
+   - **Phase 4's jobs** cut the scan into 28-day pieces, where they had 92-day pieces. The scores do not depend on the cut.
+2. **Its switch.** Each driver takes a number of processes (`--workers`), and Phase 4's scan a second switch, `--read-by-day`. At the defaults, one process and no such switch, this change replaces nothing, and the run is the registered one with the first change. The job files pass the cores their job is given.
+3. **The registered functions given a stand-in while a step runs.** Each is put back when the step ends, and each new module's own text lists its own.
+
+   | step | registered functions given a stand-in |
+   |---|---|
+   | the clone; Phase 1's cleanings and day-of-year read | `pseudorandom_clone._clone_daily_file`; `clean._process_year`; `phase1_run.archive_day_statistics` |
+   | every match | `matching.match_window`, `candidate_starts`, `_has_complete_subpath`, `coverage_fraction`, `complete_shares`, `_coverage_matches`, `_shares_match`; `match_contrast` where a step calls it |
+   | every window read by the new reader | `build_window`, as each step's module calls it |
+   | Phase 3 | `period._block`; `gate.prepare_period_blocks`, `gate.integrity_metrics` (in the noting run); `headline_test_c`; `run_headline_test_d`, `test_d._match_registered`, `_admit_perturbed`, `_run_one_test_a`; `central_gate`, `period_gate_on_archive` |
+   | Tests A, B and D | `test_a._test_a_from_scaled_features`, `test_a.permutation_test`; `test_b._test_b_from_levels`, `test_b._level_mmd_from_pooled_gram` |
+   | Phase 4 and §8's arms | `scan.fit_holdout_scorer`, `scan._scored_window` |
+   | Phase 5 | `window_source`, `central_windows`, `run_phase5`, `period_tiles`; `tile_triple`, `zero_variance_eggs`; `gram_permutation_test`, `_summarise_window` |
+   | §6.9's battery | `_window`, `central_windows`, `read_tile`, `pair_window`; `stack_features`, `family_contrasts`; `central_battery_data`, `central_facet_data`, `period_accumulator`, `mask_family_excesses`; `timing_archive.permutation_test` |
+   | §7.8's supplementaries | `window_source`, `central_windows`, `scan_windows`, `sub_window_profile`, `run_sub_window_scan`; `lagged_triple`, `_lagged_tile`, `run_lagged_correlation`, `lagged_period_triples` |
+4. **What was considered and left out,** because it would change how a number is computed: one pass for Test C's shared fits, and scoring Phase 4's windows in blocks. Test C's blocks run as registered.
+
+**How sameness was checked** (`docs/optimization_ledger.md` rows 33 to 36, each "byte-identical").
+- **Whole scripts:** Phase 3's, Phase 5's, the battery's, the supplementaries', Phase 4's, §8's two Phase-4 arms' and Phase 1's steps are run on made-up archives at one process and at more, and the files they write are compared byte for byte, but for the lines that record how the run was made.
+- **At the main set's size:** Test A at L = 4, 5 and 6 under both kernels, and Test B, give the same bits shared out as run whole, on made-up data (6 to 40 shuffles each).
+- **Phase 4 at the main set's length:** a made-up archive of 5,844 days that the registered code scanned on 2026-12-15 to 2026-12-17, for §6.8.5's re-run, was scanned again by the new code. All 1,514,763 window scores are the same to the bit, and so is the fitted scorer (`docs/phase3_diagnostics.md` 2026-12-26).
+- **The clone, once more at K′:** R″'s code wrote the clone's daily files of 2000-01-01 to 2012-11-11 before it stopped. When K′'s clone is built, into a new directory, its files of those days are compared with them, by their hashes, before its scan (`scripts/study1_clone_compare.py`). If any differs, the steps after K stop and the difference is reported. The Phase-4 job does not build the clone without being given the unfinished build and the number of files it had written, makes the comparison, and ends with an error where it fails, so a scan that waits on it does not start; the scan itself does not ask for the comparison's record. The comparison cannot be made earlier, because no unregistered code may write a clone of the main set's files.
+- **Failures too:** where a registered step refuses an input or raises, the tests check that the shared one refuses at the same place with the same error.
+- **What the review found.** The branch was reviewed before this entry, for behaviour and against the protocol, and its fixes were reviewed again. One difference in a result was found and removed: a window in which an egg delivers nothing and the others begin in exactly descending order was laid out in memory the other way, so a sum over eggs could differ in its last bit (`docs/phase3_diagnostics.md` 2026-12-26).
+- **Its limit.** Floating-point results can differ in their last bits between processor types. That is as true of R″'s code. Each step is run on one type of node.
+
+**Files the fix changes:**
+- `scripts/hpc/battery/study1_battery_run.pbs`
+- `scripts/hpc/lockin/study1_era_check.pbs`
+- `scripts/hpc/phase1/study1_phase1_run.pbs`
+- `scripts/hpc/phase3/study1_phase3_run.pbs`
+- `scripts/hpc/phase4/study1_phase4_arms.pbs`
+- `scripts/hpc/phase4/study1_phase4_run.pbs`
+- `scripts/hpc/phase5/study1_phase5_run.pbs`
+- `scripts/hpc/supplementaries/study1_supplementaries_run.pbs`
+- `scripts/study1_battery_run.py`
+- `scripts/study1_clone_compare.py`
+- `scripts/study1_era_check.py`
+- `scripts/study1_phase1_run.py`
+- `scripts/study1_phase3_run.py`
+- `scripts/study1_phase4_arms.py`
+- `scripts/study1_phase4_run.py`
+- `scripts/study1_phase5_run.py`
+- `scripts/study1_supplementaries_run.py`
+- `src/gcpsig/alternatives/many_core.py`
+- `src/gcpsig/controls/clone_rebuild.py`
+- `src/gcpsig/controls/days_left_out.py`
+- `src/gcpsig/controls/many_core_archive.py`
+- `src/gcpsig/controls/many_core_scan.py`
+- `src/gcpsig/eventset/match_ahead.py`
+- `src/gcpsig/many_core.py`
+- `src/gcpsig/mmd/permutations_ahead.py`
+- `src/gcpsig/network/many_core.py`
+- `src/gcpsig/paths/day_reader.py`
+- `src/gcpsig/supervised/phase3/many_core.py`
+- `src/gcpsig/supervised/supplementaries_many_core.py`
+- `src/gcpsig/supervised/tests_many_core.py`
+- `tests/acquisition/test_days_not_held.py`
+- `tests/acquisition/test_phase1_run.py`
+- `tests/acquisition/test_phase1_run_driver.py`
+- `tests/alternatives/test_many_core.py`
+- `tests/audit/test_permutation_floor_wiring.py`
+- `tests/controls/runners/test_era_check_driver.py`
+- `tests/controls/test_anchor_quarantine.py`
+- `tests/controls/test_clone_rebuild.py`
+- `tests/controls/test_days_left_out.py`
+- `tests/controls/test_many_core_archive.py`
+- `tests/controls/test_many_core_scan.py`
+- `tests/controls/test_phase4_arms.py`
+- `tests/controls/test_phase4_run_driver.py`
+- `tests/eventset/test_match_ahead.py`
+- `tests/mmd/test_permutations_ahead.py`
+- `tests/network/test_many_core.py`
+- `tests/paths/test_day_reader.py`
+- `tests/supervised/phase3/test_many_core.py`
+- `tests/supervised/test_supplementaries_many_core.py`
+- `tests/supervised/test_supplementaries_run.py`
+- `tests/supervised/test_tests_many_core.py`
+- `tests/test_many_core.py`
+- `tests/test_pack_multinode.py`: not this change's. It is the tests-only change of 2026-12-23 (commit 5f15d925), made after R″ and before K; R‴'s tree outside the documents directory differs from R″'s by it too, so it is listed.
+
+**What carries over, and what is re-run.** Rehearsed before this entry, in a scratch copy, with this text and the 16 real verdict files: the lock-in gate permits K′ and reads all 16 as carried over. The gate reads them again when K′ is made.
+- **Carry over:** every lock-in verdict. None of the 137 modules and drivers the verdicts imported is changed, and no file of R″'s under `configs/` is.
+- **Re-run:** no lock-in verdict.
+- **K′** adds K's two files again, written by `scripts/study1_lock_k.py`. `configs/registered.yaml` is K's but for `registration_commit`, which names R‴: no registered value differs. The lock record names the same verdict files. The four demotions of K are carried in a demotions file of its own, with the same tests and reasons and the new hashes, since K's names R″ and K's own lock record.
+- **Before any step reads the main set again:** K′'s hash and manifest are filed on OSF, and its verdict files deposited and linked as K's were (`docs/amendments.md` 2026-12-23, fourth entry).
+- **The order of the steps after K, and the commit each runs at:**
+  1. **At K′:** the clone's build and its comparison with R″'s; Phase 1's cleanings; the era check's placement and merging.
+  2. **The freeze commit F,** made directly on K′ and adding `configs/era_freeze.json` alone.
+  3. **At F:** §11's check 2, the era check's run and verdict, the clone's fit and scan, the real runs of Phases 3 to 5, the battery, the supplementaries and the outcome report. The real scan's result is read after the clone's scan, as the clause orders.
+- **Commits that only record something,** such as the header's line naming K′, are kept off that line of commits until the outcome is written: the outcome step refuses inputs that ran at any commit but R‴, K′ or F, or at more than one.
+- The unfinished clone built under R″ is kept unread for the comparison above, then deleted. It could not have served as the run's own had it finished: it was started at `f1e88885`, four commits of records after K, and the outcome step takes a run at R, K or F alone.
+
+**Why the second change is made.**
+- **It is built to change no result, and that is checked:** by tests before it is registered, and by the reader's own comparison and the clone's in the run itself.
+- **It is made before any result exists.** No scan or test has been run on the main set, and no statistic of its trial values computed, so there is nothing it could have been chosen to improve.
+- **The cost of waiting.** Weeks of single long jobs, each of which loses its work if it is stopped, against days.
+- **It leaves the lock-in runs as they are.** The new code is in new files, so that no verdict has to be run again.
+
+**The second change was chosen over:**
+- **Carrying the first change alone.** A new registration commit is needed for the two days in any case. The same results, weeks later.
+- **Changing the registered functions themselves to be faster.** That would have broken the tie between the lock-in verdicts and the code, and they would all have had to be run again.
+- **Using the new code without registering it.** The clause fixes the code that reads the main set, and the drivers refuse to run at any other.
+
+**Measurements affected:**
+- `docs/phase1_diagnostics.md` 2026-12-26 — **basis**, of the first change.
+- `docs/phase3_diagnostics.md` 2026-12-26 — **basis**, of the second.
+- `docs/phase1_diagnostics.md` 2026-12-25 — **superseded** in one line: it says the driver reads the main set as cleanable. That reading is of the fetch's record, and the cleaning would have stopped at the two files. Its counts of days fetched stand.
+- `docs/phase1_diagnostics.md` 2026-11-07 — **unaffected**: it lists the days the server did not serve.
+- `docs/phase1_diagnostics.md` 2026-12-07 (second entry) — **unaffected**: it reads the days not held against the events, none of which falls on the two days.
+- `docs/phase3_diagnostics.md` 2026-11-14, 2026-12-04 and 2026-12-05 — **unaffected**: they time R″'s code in one process, and still do.
+- `docs/phase5_diagnostics.md` 2026-11-27 — **unaffected**, as above.
+- `docs/phase4_diagnostics.md` 2026-09-26 and 2026-12-15 — **unaffected**: the first is a price of R″'s code. The second is §6.8.5's re-run, whose scan of one made-up archive the new code was held to.
+
+**In the same commit (R‴):** `pre_registration.md` (§4.1 and the Lock-in clause), `docs/archive_days_not_held.csv`, both changes and their tests, `docs/optimization_ledger.md`, `docs/commitment_registry.yaml` (one entry added, for the clone's comparison, and three notes), and the two diagnostics entries above. `configs/registered.yaml` and `configs/calibration_lock_record.yaml` are removed, and K′ adds them again. The header records R‴ in a commit of its own after it. Reading copies are refreshed and md5-checked.
+
+**Status:** post-registration. Filed on OSF as an update to the registration, with R‴'s diff from R″ and the reason, before anything runs at R‴. Decided by the protocol owner on 2026-12-26.

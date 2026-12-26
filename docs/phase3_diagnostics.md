@@ -3216,3 +3216,59 @@ A half-tile model tried first (each tile as two 450 s halves) saw only 8 shared 
 - **The by-name resubmission was a working-copy edit.** It changes which run a job draws, not what a run computes. Each run's records name their run.
 
 **Decides.** §9.2: "A point passes if 0.80 lies in the 95% Wilson interval of the pair's rate over its 400 sets and each median meets §6.8's median rule." Both points pass on their first run, so no refinement is owed, and §9.2's "If the refinement fails, lock-in is refused under §10 until an amendment resolves it" does not arise. K registers the four floors above.
+
+---
+
+## 2026-12-26 — the steps after K on one 72-core node: Phase 3's record in hours where one process takes about ten days, and every score of a 5,844-day Phase-4 scan the same as the registered code wrote
+
+**Status of analysis at time of measurement:** after K (`c88065ad`), before any main-set analysis. Made-up archives only. No file of the main set was read for any number here.
+
+**Why.** The steps after K were priced one at a time as they were built, most of them in one process. Added up on the main set they come to weeks, and Phase 3's record step alone to about ten days, which was not known until this measurement: its Test A grid rebuilds each sample's Gram matrix on every one of 10,000 shuffles. This entry times the same steps with their work shared between processes (`docs/optimization_ledger.md` rows 33 to 36).
+
+**What ran.** Branch `s1-many-core`, at the commits named. Vanda, `CFP05-SF-180`, one node of 72 cores a job (Intel, AVX-512), one thread a process. Two made-up cleaned archives of the main set's 5,844 days and, where a step reads events, the registry snapshot's 467 main-set events:
+- **A25:** 25 eggs a day, written on 2026-12-15 for §6.8.5's re-run (replicate 3 of its shared-coin arm, a plant at ten times ρ_w for ten hours in all). 19 GB.
+- **A65:** 65 eggs a day, fair draws alone, written on 2026-12-26 (`1844292`). The real archive's days hold up to about this many, and the cost and memory of the steps that read each egg grow with the count.
+
+| step | one process | 72 processes, A25 | 72 processes, A65 | job |
+|---|---|---|---|---|
+| the pseudorandom clone, 5,844 days | about 13 h (8.1 s a day, nine 65-egg days timed) | – | about 17 min (scaled from 144 days in 25 s) | `1844287` |
+| its cleaning, 16 years | about 3.3 h (2.0 s a day) | – | about 16 min (scaled: a year to a process, 2.5 s a day) | `1844287` |
+| the archive's index | up to 1.2 h (2026-12-10) | 2.1 min | 6.1 min | `1843531`, `1844295` |
+| Phase 3's preparation, after the index | about 40 h (2026-12-04) | 9 min | 10 min | `1843531`, `1844295` |
+| Phase 3, six Test C headline fits | – | 1.9 min | 1.7 min | `1843531`, `1844295` |
+| Phase 3's record, after those two | about 10 days, if the 72 processes were all busy | 3.3 h: Test A's 24 cells 87 min, Test B 8 min, Test D's 13 perturbations and the two genuineness gates 82 min, the rest 21 min | about 4 h: 1.8 h with 500 shuffles, its shuffled tests scaled to 10,000 by A25's | `1843531`, `1844295` |
+| Test C, one block of 100 permutations | 8 to 13 h on Atlas (2026-11-14) | 4.8 h (central contrast), 3.1 h (period), 72 blocks at once | the same: it reads features | `1844126` |
+| Phase 5, set-up and match | – | 5 min | 10 min | `1843548`, `1844294` |
+| Phase 5, an arm's nine tests | – | 22 min | 39 min | `1843548`, `1844294` |
+| Phase 5, an arm's period tiles | 45 to 91 core-hours (2026-11-27) | 14 min | over 31 min: the trial's 80 minutes ended first | `1843548`, `1844294` |
+| §6.9's battery, after both matches | – | 11 min | 20 min | `1843272`, `1844293` |
+| §7.8 A2 | – | 20 s | 27 s | `1843272`, `1844293` |
+| §7.8 A1's central half | 7 to 22 h | 3 min | 8 min | `1843272`, `1844293` |
+| §7.8 A1's period half | 130 to 330 core-hours (2026-12-05) | 55 min (scaled from 18,918 of 107,568 tiles) | 2.7 h (scaled from 20,808 of 107,748) | `1843272`, `1844293` |
+| Phase 4's holdout fit, 168,307 windows | 6.3 h (2026-12-15, the same archive) | 1.9 min | about 2.5 min | `1843600`, `1844296` |
+| Phase 4's scan, 1,514,763 windows | 164 core-hours, on 12 processes a job (2026-12-15 to 2026-12-17, the same archive) | 2.3 h (209 chunks of 28 days) | not run to its end | `1843600` |
+
+Phase 4's scan costs as many core-hours as before (163): nearly all of it is the 50 nearest neighbours of each window, which this change does not touch. It is one job of one node where it was six jobs of twelve cores.
+
+**Same bits at the main set's size.** On samples of the main set's sizes and feature lengths, made up (`1843518`):
+- **Test A** at L = 4, 5 and 6 under both kernels, 6 to 40 shuffles each, shared out and run whole: the same bits.
+- **Test B**, the same.
+- **Phase 4, whole** (`1843600`): A25 had been fitted and scanned by the registered code at `4eab5aa5`, on other nodes, on 2026-12-15 to 2026-12-17. The new scan's 1,514,763 windows have the same starts, the same scores and the same flags, to the bit. The two fitted scorers are the same but for the path of the file the holdout draw is kept in.
+- **The clone and its cleaning** (`1844287`): nine days' clone files and the cleaned year, by SHA-256, the same from 72 processes as from one.
+- Each step's own tests make the comparison whole on small archives: `docs/optimization_ledger.md` rows 33 to 36.
+
+**A difference found and removed.** The review of the branch found that the reader which decodes a day once (`gcpsig.paths.day_reader`) could lay a window out by row where the registered reader lays it out by column. The values are equal, but a sum over eggs is then added in another order.
+- **When:** an egg that delivers no trial in the window, and the others' first trials in exactly descending order of egg number.
+- **How much:** at 10 eggs, 341 of 900 seconds of the network series differed, by at most 8.9 × 10⁻¹⁶.
+- **The fix** (`fd0384f0`): such a window is left to the registered reader. A search of small random windows, a quarter of them built to begin in descending order, found 212 differences in 2,852 before it and none in 4,842 after.
+- **A check in every run since** (`4d013475`, `b09281d6`): the first window each process cuts, and about one in a hundred of the others, are built by the registered reader too. A difference stops the run, and a Phase-4 run stays stopped. The timings above are of the code before that check, which adds the registered reader's time for one window in a hundred.
+
+**Memory.** Peak use of the node, of about 500 GB given to a 72-core job: at A65, 400 GB (Phase 3's record, below), 148 GB (the battery and the supplementaries), 70 GB (Phase 5), 56 GB (Phase 4's fit); at A25, 47 GB (Phase 4's scan). A process that is killed for memory ends the step.
+
+Phase 3's peak is §6.8.6's genuineness gate at one egg left out at a time: each process holds the archive's index without its egg, about 4 GB at 65 eggs, and 54 ran at once. At A25 the copies are 1.6 GB, so the smaller archive did not show it. Each process keeps its copy, and the tests after the gate add about 80 GB: 400 GB at the peak. The real archive can fill all 72 processes with a copy, for about 470 GB of a node's 500, so the record step is submitted with 60 processes, for about 390 GB. The time above is for 72.
+
+**What it does not establish.**
+- **Phase 5 and Phase 4's scan to their end at 65 eggs,** and Phase 3 there with its full count of shuffles: its trial drew 500 where the run draws 10,000. That trial was made twice in one job, and its limit of 3 hours ended the second. The cost of a shuffle does not depend on the eggs.
+- **The real archive's own times.** Its days hold from about 30 to about 65 eggs, with gaps; its year files differ in size.
+- **Sameness across processor types.** Every comparison here is between processes on one node. A floating-point sum can end in different bits on another type of processor, as it could before.
+- **Anything about the data.** Both archives are made up.
