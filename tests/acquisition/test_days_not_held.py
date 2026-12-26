@@ -65,15 +65,19 @@ class TestTheCommittedRecord:
         assert {record.days[d].evidence for d in absent} == {"HTTP 404"}
         assert {record.days[d].seen for d in absent} == {date(2026, 11, 7)}
 
-    def test_its_one_unreadable_day_is_the_46_byte_file(self) -> None:
+    def test_its_unreadable_days_are_the_46_byte_file_and_the_two_headers(self) -> None:
+        """The two headers: amendment 2026-12-26, whose days ``controls.days_left_out`` leaves out."""
         entry = _diagnostics_entry()
         assert "`basketdata-2014-01-01.csv.gz` is served at 46 bytes" in entry
         record = load_days_not_held()
         unreadable = [row for row in record.days.values() if row.outcome == UNREADABLE]
+        header = "header trial size 32 not 200"
         assert unreadable == [
-            DayNotHeld(date(2014, 1, 1), UNREADABLE, date(2026, 11, 7), "46 bytes")
+            DayNotHeld(date(2012, 11, 12), UNREADABLE, date(2026, 12, 26), header),
+            DayNotHeld(date(2012, 11, 13), UNREADABLE, date(2026, 12, 26), header),
+            DayNotHeld(date(2014, 1, 1), UNREADABLE, date(2026, 11, 7), "46 bytes"),
         ]
-        assert unreadable[0].body_bytes == 46
+        assert [row.body_bytes for row in unreadable] == [None, None, 46]
 
     def test_every_listed_day_lies_in_the_span(self) -> None:
         assert all(ARCHIVE_START <= d <= ARCHIVE_END for d in load_days_not_held().listed())
@@ -85,7 +89,7 @@ class TestTheCommittedRecord:
         assert record.citation() == {
             "path": "docs/archive_days_not_held.csv",
             "sha256": digest,
-            "n_days": 32,
+            "n_days": 34,
         }
 
 

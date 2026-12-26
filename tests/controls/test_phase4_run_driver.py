@@ -2603,13 +2603,11 @@ class TestTheJob:
         said = f'case "$1" in *compare.py) exit {differs};; esac\n'
         python.write_text(python.read_text() + said)
         step = {"STEP": "clone", "KIND": "clone", "RAW": "/r", "CLONE_RAW": "/cr"}
-        code, calls = pinned.run(**step, EARLIER_RAW="/er", EARLIER_ARCHIVE="/ea")
+        code, calls = pinned.run(**step, EARLIER_RAW="/er")
         assert code == differs and [c[0] for c in calls][1:] == ["scripts/study1_clone_compare.py"]
         out = pinned.tmp / "out"
-        want = ["--earlier", "/er", "/ea", "--later", "/cr", str(pinned.tmp / "archive")]
+        want = ["--earlier", "/er", "--later", "/cr"]
         assert calls[1][1:] == [*want, "--out", str(out / "clone_compared.json")]
-        for one in ({"EARLIER_RAW": "/er"}, {"EARLIER_ARCHIVE": "/ea"}):
-            assert pinned.run(**step, **one)[0] != 0
 
     @pytest.mark.parametrize("kind", ["clone", "real"])
     def test_the_fit_and_the_scan_use_the_cores_the_job_was_given(

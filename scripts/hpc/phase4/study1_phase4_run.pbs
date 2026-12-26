@@ -57,9 +57,9 @@
 #   COUT=$HOME/s1_phase4_clone && mkdir -p "$COUT/logs" && cd "$COUT/logs" && \
 #   C=KIND=clone,REPO=$HOME/gcpsig-p4run,OUTDIR=$COUT,ARCHIVE=$HOME/s1_phase4_clone_archive,CALENDAR=<the pinned calendar.json>,CAL_VENV=$HOME/gcpsig-mm,EXTRA_PYTHONPATH=$HOME/p4ctl-extra
 #   qsub -l walltime=24:00:00 -v STEP=clone,RAW=<the raw archive>,CLONE_RAW=$HOME/s1_phase4_clone_raw,$C "$J"
-#   (after a registration commit made later than K, add to -v: EARLIER_RAW=<the earlier build's
-#    daily files>,EARLIER_ARCHIVE=<its cleaned archive>; the job then compares the two builds and
-#    exits 4 where any file differs: stop there, and report it)
+#   (after a registration commit made later than K, add to -v: EARLIER_RAW=<the daily files of the
+#    build the earlier code did not finish>; the job then compares them with the new build's and
+#    exits 4 where any differs: stop there, and report it)
 #   ... once the clone's archive is labelled complete ...
 #   qsub -v STEP=fit,$C "$J"
 #   qsub -v STEP=scan,BLOCK=0,$C "$J"
@@ -179,11 +179,9 @@ case "$STEP" in
       --archive "$ARCHIVE" --workers "$WORKERS" 2>&1 | tee -a "$LOG"
     # Where an earlier registration commit's code built the clone, the two are compared by the
     # hashes of their files. A file that differs ends the job at 4, so no step waiting on it runs.
-    if [ -n "${EARLIER_RAW:-}${EARLIER_ARCHIVE:-}" ]; then
-      : "${EARLIER_RAW:?EARLIER_RAW not set (the earlier build daily files)}"
-      : "${EARLIER_ARCHIVE:?EARLIER_ARCHIVE not set (the earlier build cleaned archive)}"
-      "$PY" scripts/study1_clone_compare.py --earlier "$EARLIER_RAW" "$EARLIER_ARCHIVE" \
-        --later "$CLONE_RAW" "$ARCHIVE" --out "$OUTDIR/clone_compared.json" 2>&1 | tee -a "$LOG"
+    if [ -n "${EARLIER_RAW:-}" ]; then
+      "$PY" scripts/study1_clone_compare.py --earlier "$EARLIER_RAW" --later "$CLONE_RAW" \
+        --out "$OUTDIR/clone_compared.json" 2>&1 | tee -a "$LOG"
     fi
     ;;
   fit)

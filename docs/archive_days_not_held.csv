@@ -12,6 +12,8 @@ day,outcome,seen,evidence
 2011-08-22,absent,2026-11-07,HTTP 404
 2011-08-23,absent,2026-11-07,HTTP 404
 2012-08-12,absent,2026-11-07,HTTP 404
+2012-11-12,unreadable,2026-12-26,header trial size 32 not 200
+2012-11-13,unreadable,2026-12-26,header trial size 32 not 200
 2014-01-01,unreadable,2026-11-07,46 bytes
 2015-12-14,absent,2026-11-07,HTTP 404
 2015-12-15,absent,2026-11-07,HTTP 404

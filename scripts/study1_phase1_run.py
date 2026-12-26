@@ -116,6 +116,7 @@ from gcpsig.acquisition.phase1_run import (
     reproduce,
     run_status,
 )
+from gcpsig.controls.days_left_out import listed_days_left_out, said
 from gcpsig.controls.many_core_archive import phase1_on_many_cores
 from gcpsig.controls.runners._verdict import read_verdict_envelope, start_state, unmoved
 from gcpsig.registered import DEFAULT_REGISTERED_PATH
@@ -192,7 +193,7 @@ def cmd_fetch(args: argparse.Namespace) -> int:
 def cmd_clean(args: argparse.Namespace) -> int:
     """Clean the span's fetched files into a new directory, with its record."""
     commit, state = _start()
-    with phase1_on_many_cores(args.workers) as pools:
+    with listed_days_left_out() as left, phase1_on_many_cores(args.workers) as pools:
         record = clean_span(
             Path(args.raw),
             Path(args.out),
@@ -205,6 +206,7 @@ def cmd_clean(args: argparse.Namespace) -> int:
         )
     for pool in pools:
         print(pool.log())
+    print(said(left))
     print(
         f"cleaned {len(record['raw_sha256'])} daily files of the {record['span']} span "
         f"({record['first_day']} to {record['last_day']}) under the {record['arm']} arm's list "

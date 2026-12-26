@@ -41,6 +41,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
+from gcpsig.acquisition import phase1_run
 from gcpsig.acquisition.clean import PARQUET_SCHEMA
 from gcpsig.acquisition.phase1_run import FETCH_MANIFEST
 from gcpsig.acquisition.registry import EventRecord, EventRegistry
@@ -875,6 +876,32 @@ class TestARealRunReadsTheCommittedFreeze:
         """Three replicates at B = 99: not the registered check, so Phase 3 would refuse it."""
         assert code(real.step("run")) == 0
         assert code(real.step("compose")) == REFUSED
+
+
+class TestADayLeftOut:
+    def test_a_day_listed_for_its_headers_trial_size_has_no_roster(
+        self, world: World, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """§4.1 (amendment 2026-12-26): as a day with no file, though its header could be read."""
+        day = date(2001, 2, 2)
+        data = gzip.decompress(_header_file(day, ROSTER_A)).replace(b"10,4,200", b"10,4,32")
+        data = gzip.compress(data, mtime=0)
+        path = world.raw / f"basketdata-{day}.csv.gz"
+        manifest = world.raw / FETCH_MANIFEST
+        old = hashlib.sha256(path.read_bytes()).hexdigest()
+        path.write_bytes(data)
+        manifest.write_text(manifest.read_text().replace(old, hashlib.sha256(data).hexdigest()))
+        record = world.tmp / "days_not_held.csv"
+        record.write_text(
+            f"day,outcome,seen,evidence\n{day},unreadable,2026-12-26,header trial size 32 not 200\n"
+        )
+        monkeypatch.setattr(phase1_run, "DAYS_NOT_HELD_PATH", record)
+        assert code(world.plan()) == 0
+        assert code(world.step("cut")) == 0
+        rosters = json.loads((world.out / drv.ROSTERS_FILE).read_text())
+        assert rosters["inputs"]["days_without_file"] == [day.isoformat()]
+        cut = json.loads((world.out / drv.CUT_FILE).read_text())
+        assert cut["days_with_file"] == (er.SMALL_LAST - er.SMALL_FIRST).days
 
 
 class TestRecordsAreWrittenOnlyUnmoved:

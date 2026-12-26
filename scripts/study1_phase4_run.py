@@ -96,6 +96,7 @@ from gcpsig.acquisition.phase1_run import Phase1HoldError
 from gcpsig.anomaly import scan as scan_module
 from gcpsig.anomaly.enrichment import STRUCTURE_Q_BAND
 from gcpsig.config import MAIN_SET
+from gcpsig.controls.days_left_out import listed_days_left_out, said
 from gcpsig.controls.many_core_archive import clone_on_many_cores
 from gcpsig.controls.many_core_scan import fit_on_many_cores, stopped_for_good, windows_by_day
 from gcpsig.controls.phase4_fields import ControlGrid
@@ -147,7 +148,7 @@ def _grid(first: str, last: str) -> ControlGrid:
 def cmd_clone(args: argparse.Namespace) -> int:
     """Clone the main set's daily files, clean the clone, and label its cleaned directory."""
     commit = _start()
-    with clone_on_many_cores(args.workers) as pools:
+    with listed_days_left_out() as left, clone_on_many_cores(args.workers) as pools:
         doc = build_main_set_clone(
             Path(args.raw),
             Path(args.clone),
@@ -157,6 +158,7 @@ def cmd_clone(args: argparse.Namespace) -> int:
         )
     for pool in pools:
         print(pool.log())
+    print(said(left))
     print(
         f"cloned {doc['n_files']} daily files of {doc['first_day']} to {doc['last_day']} "
         f"(replicate {doc['replicate']}): mean {doc['mean']}, chi2 {doc['chi2']} on "

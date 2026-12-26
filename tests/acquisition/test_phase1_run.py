@@ -138,10 +138,13 @@ class TestTheMeasuredGaps:
         assert len(KNOWN_ABSENT_DAYS) == 31  # the table's "31 (0.5%)"
         assert "| Study 1, 1998-08-01 to 2015-12-31 | 6,362 | 6,331 | 31 (0.5%) |" in entry
 
-    def test_the_undersized_day_is_the_one_the_record_names(self) -> None:
+    def test_the_undersized_day_is_one_the_record_names(self) -> None:
+        """The other two the record lists as unreadable declare a trial size of 32 (2026-12-26)."""
         entry = _diagnostics_entry()
         assert "`basketdata-2014-01-01.csv.gz` is served at 46 bytes" in entry
-        assert {date(2014, 1, 1)} == KNOWN_UNDERSIZED_DAYS
+        headers = {date(2012, 11, 12), date(2012, 11, 13)}
+        assert {date(2014, 1, 1)} == KNOWN_UNDERSIZED_DAYS - headers
+        assert headers < KNOWN_UNDERSIZED_DAYS
         assert not KNOWN_UNDERSIZED_DAYS & KNOWN_ABSENT_DAYS
 
     def test_every_measured_gap_lies_in_the_span(self) -> None:
@@ -634,7 +637,7 @@ class TestTheRecordOfTheDaysNotHeld:
 
     def test_the_record_is_the_committed_file(self) -> None:
         assert phase1_run.DAYS_NOT_HELD_PATH == _ROOT / "docs" / "archive_days_not_held.csv"
-        assert phase1_run.read_days_not_held().citation()["n_days"] == 32
+        assert phase1_run.read_days_not_held().citation()["n_days"] == 34
 
 
 class TestTheTwoOutOfBoundReadings:

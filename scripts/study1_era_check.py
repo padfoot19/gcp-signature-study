@@ -143,6 +143,7 @@ from gcpsig.acquisition.phase1_run import (
 )
 from gcpsig.acquisition.registry import EventRegistry, load_event_registry
 from gcpsig.config import MAIN_SET
+from gcpsig.controls.days_left_out import listed_days_left_out, said
 from gcpsig.controls.phase4_scan_run import write_exclusive
 from gcpsig.controls.runners._verdict import (
     read_verdict_envelope,
@@ -371,7 +372,9 @@ def cmd_cut(args: argparse.Namespace) -> int:
     plan = _plan(out)
     contact = _contact(plan)
     first, last = _span(plan)
-    rosters = ef.read_header_rosters(plan["raw"], first_day=first, last_day=last)
+    with listed_days_left_out() as left:
+        rosters = ef.read_header_rosters(plan["raw"], first_day=first, last_day=last)
+    print(said(left))
     cut = ef.cut_main_set(rosters, int(plan["epochs"]))
     calendar = RosterEpochs.from_cut(cut)
     _, planned = _registry(plan)
