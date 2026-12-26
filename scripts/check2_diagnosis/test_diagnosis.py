@@ -294,10 +294,15 @@ def test_the_sums_of_the_cleaned_archive(tmp_path, number):
     event, eggs = EVENTS[number], (1, 37, 100, 1025, 1026, 1066, 2222)
     v = files(tmp_path / "raw", event, eggs, 11)
     (tmp_path / "clean").mkdir()
-    clean_archive(tmp_path / "raw", tmp_path / "clean", rotten_egg_spec=CONFIGS / "rotten_eggs.json")
+    clean_archive(
+        tmp_path / "raw", tmp_path / "clean", rotten_egg_spec=CONFIGS / "rotten_eggs.json"
+    )
     windows = [tuple(datetime.fromtimestamp(s, timezone.utc) for s in w) for w in event.windows]
     result = sp.calculate(sp.read_event(event, tmp_path / "raw"), LISTED)
-    for joined, seconds in ((True, [s for b, e in event.windows for s in range(b, e + 1)]), (False, sorted({s for b, e in event.windows for s in range(b, e + 1)}))):
+    for joined, seconds in (
+        (True, [s for b, e in event.windows for s in range(b, e + 1)]),
+        (False, sorted({s for b, e in event.windows for s in range(b, e + 1)})),
+    ):
         want = {}
         for s in seconds:
             for g, x in v[s].items():
@@ -306,7 +311,9 @@ def test_the_sums_of_the_cleaned_archive(tmp_path, number):
                     want[g][0] += 1
                     want[g][1] += x
         assert archive_sums.sums(tmp_path / "clean", windows, joined) == want
-        his = {g.egg: [g.count, g.sum] if joined else [g.count_once, g.sum_once] for g in result.eggs}
+        his = {
+            g.egg: [g.count, g.sum] if joined else [g.count_once, g.sum_once] for g in result.eggs
+        }
         assert his == want
 
 
@@ -439,30 +446,38 @@ def test_the_form_is_asked_three_times(monkeypatch):
 # ---------------------------------------------------------------------------- the daily tables
 
 
-def table_page(have, eggs, extra=""):
-    """GCP's table as data_access.orig.html describes it: a segment a row; for each egg and for all, trials, ones and Z."""
-    head = (
-        "<tr><th rowspan=2>Time"
-        + "".join(f"<th colspan=3>{e}" for e in eggs)
-        + "<th colspan=3>Composite</tr>"
-    )
-    names = (
-        "<tr>" + "<th></th>" + "<th>Trials</th><th>Ones</th><th>Z</th>" * (len(eggs) + 1) + "</tr>"
-    )
-    rows = ""
-    for b in range(96):
-        cell = lambda n: (
-            f"<td>{n * 200:,}</td><td>{n * 100}</td><td>0.12</td>"
-            if n
-            else "<td>0</td><td></td><td>&nbsp;</td>"
-        )
-        rows += (
-            f"<tr><td>{b // 4:02d}:{b % 4 * 15:02d}:00</td>"
-            + "".join(cell(have.get(b, {}).get(e, 0)) for e in eggs)
-            + cell(sum(have.get(b, {}).values()))
+def table_page(have, eggs, none="&nbsp;"):
+    """GCP's daily page as served: the egg's heading over two columns, "ones / trials" in one cell, then the table of extremes."""
+
+    def grid(first, second, cell):
+        head = (
+            "<tr><th rowspan=2>Period<br>Start</th>"
+            + "".join(f"<th colspan=2>{e}</th>" for e in [*(f"Egg {e}" for e in eggs), "Composite"])
             + "</tr>"
         )
-    return f"<html><table><tr><td>menu</td></tr></table><table border>{head}{names}{rows}</table><table><tr><td>Raw Score Extrema</td></tr></table>{extra}</html>"
+        head += "<tr>" + f"<th>{first}</th><th>{second}</th>" * (len(eggs) + 1) + "</tr>"
+        rows = "".join(
+            f"<tr><td>{b // 4:02d}:{b % 4 * 15:02d}</td>"
+            + "".join(cell(b, e) for e in [*eggs, None])
+            + "</tr>"
+            for b in range(96)
+        )
+        return f"<table border=1>{head}{rows}</table>"
+
+    def bits(b, e):
+        n = have.get(b, {}).get(e, 0) if e else sum(have.get(b, {}).values())
+        return (
+            f"<td>{n * 100} / {n * 200}</td><td>0.12</td>"
+            if n
+            else f"<td>{none}</td><td>{none}</td>"
+        )
+
+    return (
+        "<html><table><tr><td>Egg Data Summary</td><td></td></tr></table>"
+        + grid("Ones/Trials", "Z score", bits)
+        + grid("Max/Min", "Zmax/Zmin", lambda b, e: "<td>120 / 80</td><td>2.8 / 2.8</td>")
+        + "</html>"
+    )
 
 
 def test_the_table_is_read_and_compared():
@@ -483,15 +498,22 @@ def test_the_table_is_read_and_compared():
 
 
 def test_a_table_of_another_shape_stops():
-    have = {b: {1: 900} for b in range(96)}
-    page = table_page(have, (1,))
-    for bad in (
-        page.replace("Trials", "Bits"),
-        page.replace("180,000", "180,001", 1),
-        page.replace("<td>23:45:00</td>", "<td>later</td>"),
+    have = {b: {1: 900, 37: 899} for b in range(96)}
+    page = table_page(have, (1, 37))
+    assert tb.samples(page) == have == tb.samples(table_page(have, (1, 37), none="0 / 0"))
+    changed = [
+        page.replace("Ones/Trials", "Bits"),
+        page.replace("90000 / 180000", "90000 / 180001", 1),
+        page.replace("90000 / 180000", "180001 / 180000", 1),
+        page.replace("90000 / 180000", "n/a", 1),
+        page.replace("<td>23:45</td>", "<td>later</td>", 1),
+        page.replace("<td>23:45</td>", "<td>23:30</td>", 1),
+        page.replace("<td>0.12</td>", "", 1),
+        page.replace("Egg 1<", "Egg one<").replace("Egg 37<", "Egg two<"),
         page + page,
-        page.replace("<th colspan=3>1<", "<th colspan=3>one<"),
-    ):
+    ]
+    for bad in changed:
+        assert bad != page
         with pytest.raises(tb.Problem):
             tb.samples(bad)
 

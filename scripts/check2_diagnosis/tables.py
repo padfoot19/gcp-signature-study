@@ -4,9 +4,10 @@
     python tables.py fetch --readings readings.json --listings FOLDER --out TABLES
     python tables.py compare --readings readings.json --tables TABLES --out tables.json
 
-GCP describes the table at data_access.orig.html: for each egg and each 15-minute segment "the number of 'ones' in a given number of
-samples, and an unsigned Z-score", where the column called "Trials" is the number of bits, 200 a sample. Only the egg
-numbers and the "Trials" columns are read. A table of another shape stops the program.
+The table, as GCP serves it: "PeriodStart" and a heading for each egg ("Egg 1") over two columns, "Ones/Trials" and "Z score";
+then 96 rows, one a 15-minute block, with "ones / trials" in one cell. Trials are bits, 200 a sample. Only the egg numbers
+and the trials are read. A table of another shape stops the program. (Until 2026-12-27 the program looked for a "Trials"
+column of its own, as data_access.orig.html describes the table. It stopped on the first page.)
 """
 
 from __future__ import annotations
@@ -23,6 +24,7 @@ from pathlib import Path
 SITE = "https://global-mind.org/data/eggsummary"
 AGENT = "Mozilla/5.0 (compatible; documentation reader)"
 BITS = 200
+LABEL = "ones/trials"
 DIFFERS = 9  # samples in a block: 1% of its 900
 
 
@@ -73,33 +75,35 @@ class _Tables(HTMLParser):
 
 
 def samples(page: str) -> dict[int, dict[int, int]]:
-    """{block of the day: {egg: samples}} from the one table with a "Trials" column under egg numbers."""
+    """{block of the day: {egg: samples}} from the one table with "Ones/Trials" columns under egg numbers."""
     parser = _Tables()
     parser.feed(page)
     parser.close()
     found = []
     for grid in parser.tables:
         for k, row in enumerate(grid):
-            if any(c.lower() == "trials" for c in row) and k:
+            if any(c.lower() == LABEL for c in row) and k:
                 found.append((grid, k))
                 break
     if len(found) != 1:
-        raise Problem(f"{len(found)} tables with a 'Trials' column under another row, not one")
+        raise Problem(
+            f"{len(found)} tables with an 'Ones/Trials' column under another row, not one"
+        )
     grid, k = found[0]
     labels, above = grid[k], grid[k - 1]
-    shift = len(labels) - len(above)
-    if shift > 0:
-        raise Problem("the row of egg numbers is shorter than the row of labels")
-    shift = -shift if labels and labels[0].lower() == "trials" else 0
+    # The first column's heading stands beside both rows of headings, so the row of labels has a cell less.
+    shift = 1 if labels[0].lower() == LABEL else 0
+    if len(labels) + shift != len(above):
+        raise Problem(f"{len(labels)} labels under {len(above)} headings")
     columns = {}
     for c, name in enumerate(labels):
         m = re.fullmatch(r"(?:egg\s*)?(\d+)", above[c + shift], re.I)
-        if name.lower() == "trials" and m:
+        if name.lower() == LABEL and m:
             if int(m[1]) in columns:
-                raise Problem(f"egg {m[1]} has two 'Trials' columns")
+                raise Problem(f"egg {m[1]} has two 'Ones/Trials' columns")
             columns[int(m[1])] = c + shift
     if not columns:
-        raise Problem("no egg number stands over a 'Trials' column")
+        raise Problem("no egg number stands over an 'Ones/Trials' column")
     out: dict[int, dict[int, int]] = {}
     for row in grid[k + 1 :]:
         m = re.match(r"(\d\d):(00|15|30|45)(?::00)?\b", row[0]) if row else None
@@ -108,15 +112,20 @@ def samples(page: str) -> dict[int, dict[int, int]]:
         b = int(m[1]) * 4 + int(m[2]) // 15
         if b in out or b > 95:
             raise Problem(f"block {row[0]!r} stands twice or is not of a day")
+        if len(row) != len(above):
+            raise Problem(f"block {row[0]!r}: {len(row)} cells under {len(above)} headings")
         out[b] = {}
         for egg, c in columns.items():
-            text = row[c].replace(",", "") if c < len(row) else ""
-            if text in ("", "-", "\u2014", "\u00a0"):
+            text = row[c].replace(",", "")
+            if text in ("", "-", "\u2014"):
                 continue
-            if not text.isdigit() or int(text) % BITS:
-                raise Problem(f"block {row[0]!r}, egg {egg}: {text!r} is not a number of bits")
-            if int(text):
-                out[b][egg] = int(text) // BITS
+            n = re.fullmatch(r"(\d+) ?/ ?(\d+)", text)
+            if n is None or int(n[2]) % BITS or int(n[1]) > int(n[2]):
+                raise Problem(
+                    f"block {row[0]!r}, egg {egg}: not 'ones / trials' in {BITS}s of bits"
+                )
+            if int(n[2]):
+                out[b][egg] = int(n[2]) // BITS
     if len(out) != 96:
         raise Problem(f"{len(out)} blocks, not 96")
     if max((n for v in out.values() for n in v.values()), default=0) > 900:
