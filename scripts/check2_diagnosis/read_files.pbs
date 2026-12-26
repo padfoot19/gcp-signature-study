@@ -1,0 +1,26 @@
+#!/bin/bash
+#PBS -N s1_check2_diag
+#PBS -l select=1:ncpus=16:mem=64gb
+#PBS -l walltime=00:45:00
+#PBS -j oe
+# The diagnosis of check 2 (§11, amendment 2026-12-27): the three programs that read the daily files and the cleaned archive.
+#   qsub -q auto -P <project> -v CODE=<this folder at its commit>,RAW=<files as fetched>,ARCHIVE=<check 2's archive>,STUDY=<the study's clone at F>,PY=<its python>,REGISTRY=<pred_formal.html>,OUT=<new folder> read_files.pbs
+#   PAGES_SAY and FORM are optional: cause 4's changes and the request form's answers.
+# Every daily file read is one that a compared event's window, or the hour either side of it, touches (about 700).
+set -euo pipefail
+: "${CODE:?}" "${RAW:?}" "${ARCHIVE:?}" "${STUDY:?}" "${PY:?}" "${REGISTRY:?}" "${OUT:?}"
+export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 PYTHONDONTWRITEBYTECODE=1
+cd "$CODE"
+sha256sum -c SHA256SUMS --quiet
+mkdir "$OUT"
+cfg="$STUDY/configs"
+ev="$CODE/given/compared_events.json"
+if [ -z "${ONLY_READINGS:-}" ]; then
+  time "$PY" second_program.py --registry "$REGISTRY" --overrides "$cfg/event_window_overrides.json" --error-list "$cfg/rotten_eggs_source.txt" \
+    --raw "$RAW" --events "$ev" --out "$OUT/second.json" --processes 16
+  time PYTHONPATH="$STUDY/src" "$PY" archive_sums.py --archive "$ARCHIVE" --registry "$REGISTRY" --events "$ev" --out "$OUT/archive_sums.json"
+fi
+time "$PY" readings.py --registry "$REGISTRY" --overrides "$cfg/event_window_overrides.json" --error-list "$cfg/rotten_eggs_source.txt" \
+  --list-arm "$cfg/rotten_eggs_prose_arm.json" --list-json "$cfg/rotten_eggs.json" --raw "$RAW" --events "$ev" \
+  ${PAGES_SAY:+--pages-say "$PAGES_SAY"} ${FORM:+--form "$FORM"} --out "$OUT/readings.json" --processes 16
+sha256sum "$OUT"/*.json
