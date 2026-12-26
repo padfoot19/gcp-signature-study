@@ -151,6 +151,20 @@ def one(m: sp.EventMatrix, listed: tuple[sp.ErrorRow, ...], o: sp.Options) -> di
     return {"z": r.z, "df": r.df, "eggs": egg_numbers(m, listed, o)}
 
 
+def together(m: sp.EventMatrix, listed: tuple[sp.ErrorRow, ...], o: sp.Options) -> dict:
+    """Recipe #1 on the average over an event's windows, as GCP's page for event 45 describes it.
+
+    The first seconds of all windows make one value, over every window and egg, and so do the second seconds, and so on.
+    """
+    c = sp._clean(m, listed, o)
+    place = c.seconds - np.array([b for b, _ in m.event.windows])[c.window]
+    n, total = np.zeros((2, int(place.max()) + 1))
+    np.add.at(n, place, c.remaining.sum(axis=1))
+    np.add.at(total, place, np.where(c.remaining, c.values - 100, 0).sum(axis=1))
+    chi2, df = float((total[n > 0] ** 2 / n[n > 0]).sum() / o.sd**2), int((n > 0).sum())
+    return {"z": sp.normal_score(chi2, df)[0], "df": df, "eggs": egg_numbers(m, listed, o)}
+
+
 def blocks(m: sp.EventMatrix) -> dict[str, dict[str, dict[str, int]]]:
     """{day: {block of the day: {egg: samples in the file}}} for the 15-minute blocks wholly inside a window."""
     out: dict[str, dict[str, dict[str, int]]] = {}
@@ -268,7 +282,7 @@ def read(job: tuple) -> tuple[int, dict]:
             {
                 "cause": 4,
                 "name": f"as the page says: {say['quote']}",
-                **one(sp.read_event(new, raw), listed, o),
+                **(together if say.get("together") else one)(sp.read_event(new, raw), listed, o),
             }
         )
     f = form_matrix(event, form) if form else None

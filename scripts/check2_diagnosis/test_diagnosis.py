@@ -343,6 +343,30 @@ def test_a_page_that_gives_another_window(tmp_path):
     )
 
 
+def test_a_page_that_averages_over_its_windows(tmp_path):
+    """Event 45: one value for each second of the minute, over every window and every egg, by a loop."""
+    event = EVENTS[41]
+    b, e = event.windows[0]
+    windows = tuple((b + 100 * k, b + 100 * k + 59) for k in range(3))
+    v = files(tmp_path, event, (1, 37, 1066), 12)
+    say = lambda s: datetime.fromtimestamp(s, timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
+    page = {"windows": [[say(x), say(y)] for x, y in windows], "together": True, "quote": "q"}
+    _, out = rd.read((event, tmp_path, LISTED, EXTRA, page, None))
+    got = next(c for c in out["changes"] if c["cause"] == 4)
+    off = spans(LISTED)
+    chi2 = 0.0
+    for s in range(60):
+        x = [
+            y
+            for w, _ in windows
+            for g, y in v[w + s].items()
+            if 55 < y < 145 and not any(g == h and a <= w + s <= z for h, a, z in off)
+        ]
+        chi2 += sum((y - 100) / math.sqrt(50) for y in x) ** 2 / len(x)
+    assert got["df"] == 60
+    assert got["z"] == pytest.approx(float(stats.norm.isf(stats.chi2.sf(chi2, 60))), abs=1e-9)
+
+
 # ---------------------------------------------------------------------------- the request form
 
 

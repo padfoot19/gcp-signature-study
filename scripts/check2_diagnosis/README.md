@@ -30,5 +30,6 @@ Written before any daily file, daily table or answer of the form was read, and b
 7. **Cause 3** puts the form's rows in the place of the file's for the whole event.
 8. **A change that needs a file the archive does not hold**, or gives a Z too far out to be computed, has no Z and matches nothing.
 9. **An event for which GCP prints no number of eggs** shows no difference in the eggs.
-10. **The daily table's layout** is taken from GCP's description of it (`data_access.orig.html`): "trials" are bits, 200 a sample. No table had been opened. One of another shape stops the program.
+10. **The daily table** prints "ones / trials" in one cell; trials are bits, 200 a sample. A table that ends early has no samples in its missing blocks. One of another shape stops the program.
 11. **Cause 4 on events 176 to 316** is fixed from the two readers' quotations before anything was compared: seven events (183, 202, 254, 263, 267, 282, 309). For 241 the page's one-tailed reading is what the pipeline does; 182 has no first value; on 194 only one reader returned words.
+12. **Cause 4 on the events of other pages** that match under no earlier cause (218, of which 200 have a page) is fixed from two readers' quotations in the same way, before anything is computed from them: 23 events. A change that the words do not fix, such as eggs that are not named or a number of seconds that fits several windows, is not tried. #45 is averaged over the 36 minutes of the table on GCP's page, kept by the Internet Archive; #88's one egg, "egg.beersheva.il", is 2225 on GCP's status page.
