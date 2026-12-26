@@ -2247,3 +2247,139 @@ The error list names 66 egg-days in this span. Egg 1026 has a column in the serv
 - **That the cleaning takes every file.** It makes checks of its own, on each day's seconds and on values out of range.
 
 ---
+
+## 2026-12-26 (second entry) — after K′: §11's check 2 fails on the main set, 6.932 against GCP's 7.126 over 445 events; GCP's pages show that its table holds two kinds of value and that its rules changed over the years; its original table is found in an archive; and the marks for the diagnosis are tried on made-up events
+
+**Status of analysis at time of measurement:** after K′ (`73d612e5`) and F (`e5153e51`, which adds the era freeze). No scan of the real main set and no part of Phases 3–5 had run.
+
+**What ran at K′ and F.**
+
+| step | at | result |
+|---|---|---|
+| the main set's clone, built again (Vanda `1847022`) | K′ | 5,814 days in 29 minutes. The 4,690 daily files R″'s code had written before it stopped are the same, by their hashes |
+| Phase 1's cleaning, with each of the two lists | K′ | 6,328 days each, 24 minutes each |
+| the era check's placements | K′ | 10 epochs, committed as `configs/era_freeze.json` (F) |
+| the clone's Phase-4 fit, scan and reading (`1847023` to `1847025`) | K′ | its Q is not above its band |
+| §11's two checks (`1848886`) | F | check 1 passes; **check 2 fails** |
+
+The clone's scan has to run again. The real scan takes a clone's verdict only from its own commit, and that commit will not be K′. A second run was started at F and cancelled when check 2 failed. When it is run again, its numbers are to be compared with the first run's and both reported.
+
+**Check 2.** The verdict is `phase1_reproduction.json`, sha256 `e0c6bea1a334fc408adc5bc0862612c2da2384aa7775d8ce35a95777d2494101`. All 445 eligible events were compared (the floor is 423), and 55 were left out.
+
+| | events | pipeline | GCP | difference |
+|---|---|---|---|---|
+| composite | 445 | 6.9324 | 7.1260 | −0.1936, against a band of 0.05 |
+| of which Recipe #1 | 420 | | | −0.050 |
+| of which Recipe #2, 1998 and 1999 | 25 | | | −0.143 |
+
+- **Per event.** 83 equal GCP's three decimals, 143 are within 0.02 and 183 within 0.05. The median difference is 0.086, the root mean square 0.304, the mean −0.009, and the correlation 0.957.
+- **By period.**
+
+| | events | equal to three decimals | within 0.02 | root mean square | part of the difference |
+|---|---|---|---|---|---|
+| 1998–1999 | 26 | 1 | 18 | 0.364 | −0.150 |
+| 2000–2005 | 142 | 0 | 12 | 0.384 | +0.146 |
+| 2006–2009 | 96 | 2 | 15 | 0.218 | −0.027 |
+| 2010–2015 | 181 | 80 | 98 | 0.260 | −0.162 |
+
+- **Where it sits.** The periods pull in different directions, as the last column shows, and no one of them makes the gap. Composed alone they are −0.622, +0.258, −0.058 and −0.254 from GCP's. Without 1998 and 1999 the rest are 0.0445 apart, and without 2010–2015 they are 0.0414 apart, both inside the band.
+- **A few events carry most of it.** #397 (−2.386) moves the composite by −0.113, #110 by −0.082, #45 by −0.081, #31 by −0.078; #49 and #155 move it by +0.065 and +0.057. Without the first four the composites would be 0.161 apart the other way.
+- **No lean.** With differences of this size and random signs, the composite would land within 0.05 of GCP's in 13% of draws, and at least 0.1936 away in 52%.
+
+**What GCP's pages say.** Read on 2026-12-26; none holds a trial value. The copies are the Internet Archive's.
+1. **The tilde has a legend.** The results page of 2026-11-13 (`e13d7abe…`) says "Statistics for very recent events (marked with ∼) will change slightly when normalized calculations are done." The 2026-11-13 entry here says that the page has no legend for the tilde. That is wrong: the legend prints U+223C where the rows print "~".
+2. **The other rows are normalised.** The copy of 2010-06-23 says "Statistical evaluations use a "normalized" database, with normalization based on an empirical estimate of variance for each egg", and "In addition we exclude all "bad data"". A comment in its source adds that recalculating "using normalized data lags the immediate analyses". The marked rows were 317 to 335 in that copy, 317 to 418 on 2012-06-26, 317 to 473 on 2014-02-02 and 317 to 513 on the page held here. So the normalising stopped at the end of 2009, and rows 1 to 316 are not what the pipeline computes.
+3. **The event pages give the first value.**
+   - *Before 2010,* three of the pages held since November belong to compared events. For #218 the page has χ² = 28,591 on 28,800 (Z −0.869), the table −0.909 and the pipeline −1.124. For #229 they have 0.644, 0.604 and 0.550; for #280, 1.686, 1.635 and 0.986. So normalising moved GCP's own value by 0.04 to 0.05, and something else moves ours further.
+   - *After 2009,* ten do. On nine the page's Z is the table's (#348, #350, #365, #367, #392, #432, #488, #505 and #512). The tenth, #347, contradicts itself: its χ² gives Z = −0.186, its p −0.161, and its printed Z is −0.286. The table has −0.161.
+   - *Twelve more,* of events 25 to 300, were opened to see how they print a value. Eleven give the original statistic, ten of them as a χ² on its degrees of freedom with up to two decimals. Their values were not compared with ours.
+   - *How many there are.* The table links a page for 245 of the 264 compared events in rows 1 to 316, among them all 238 from 2000 on, and for 173 of the 181 after them.
+   - *What the pages of #176 to #316 print.* All 128 were saved on 2026-12-27 (`event_pages/pages.json` lists them with their hashes; its own sha256 is `68915051322e9f9e52abb7aa2642ebf65824ff743da7d2facd6c34639653fad9`). Programs that printed no statistic read them (`pagescan.py`, `pagedf.py`, `pageself.py`, `pagecover.py`). 126 have a figure that fixes Z to within 0.005, all but #182 and #282, and 122 print Z to three decimals. The degrees of freedom are our window's seconds on 103 of the 109 pages that print them, one fewer on #296 and #305, and another window's on #194, #202, #254 and #267. On 88 of the 107 pages with both a χ² and a Z the two agree within their rounding, so GCP's Z is the normal score of its χ², as ours is. On eight more they are within 0.005, and on eleven further apart.
+   - *So a first value can be had,* with the table of point 4, for 26 of the 26 compared events of 1998 and 1999, 141 of the 142 of 2000–2005, 95 of the 96 of 2006–2009, and all 181 after them.
+4. **GCP's original table survives in an archive.** The copy of 2010-06-23 links "Original Version" and says that it "used theoretical normalization". GCP's site answers 404 for `results.orig.html`. The Internet Archive's copies of 2010-06-25 and 2011-06-07 are the same 139,449 bytes (sha256 `3c124f56d7501cd2dcad0b52737669714ac6d860a84112be7e14111599af5423`).
+   - *What it is.* "This page contains a table with the original Chisquare based computation, now replaced by Normalized Results", and "This version of the GCP results is maintained to preserve a complete historical record." It has 175 rows, 1998-08-07 to 2004-06-24, each with GCP's number of eggs and a Z to three decimals.
+   - *How it was opened.* By programs that printed the headings, titles and dates, and counts, and no statistic or egg count (`layout.py`, `layout2.py`, `rows.py`, `tableself.py`). No value or egg count in it was seen. The Z and the probability it prints agree on 174 of the 175 rows.
+   - *Which event each row is.* Row n is the registry's event n. Every number the page prints, on 36 rows, is its row's, and by check 1's rule 171 of the 173 rows with a registry event agree with it on title and on date. The other two (#44 and #66) are events GCP does not include and check 2 does not compare (`pair.py`). So the table covers 136 of the 264 compared events before #317: all 26 of 1998 and 1999 and 110 of the 142 of 2000 to 2005.
+   - *Another copy,* `results.2.html` of 2010-06-23, is the normalised table of early 2008. It says that "several early events, prior to December 1998 were recorded when the network was unstable, resulting in a risk of bias", and it gives its composite a second time without them.
+5. **The daily files are day-after files.** `basket_CSV_v2.html`: "missing data in the CSV file denotes a sample not received by the basket at the time the CSV file was generated". `data_access.html`: "To provide time for late reporting eggs, the summaries are rebuilt about two days later." By the times in GCP's folder listings, the file served was built within 24 hours of the day's end for 94 to 100% of days in each year from 2001 on except 2011 (89%). It was 86% in 2000 and 34% in 1999.
+6. **The error list grew.** Archived copies, with the rows each adds:
+
+| copy | what it adds |
+|---|---|
+| 2006-09-03 | the rows up to 2006; the error page had egg 223 by 2003-12-12 |
+| 2007-04-26 | four: eggs 231 and 1022 in February 2003, 2048 and 2013 in late 2006 |
+| 2010-06-25 | seven, October 2007 to April 2010 |
+| 2014-10-20 (on the error page) | those of 2011 to 2014, among them 224 from 2012-11-12, 1251 from 2014-03-14 and 2006 from 2014-07-19, the three without an end |
+
+7. **The error page excludes in its text what its list does not have.** §8's error-list arm holds these: eight rows beside the list's 76. Four have no end: egg 223 from the start, 1000 from 2002-02-27, 2235 from 2003-06-23 and 2236 from 2003-11-09. Four are single days of 2000 and 2001. One or more touches the window of every compared event, and all four open ones touch every event after 2003-11-09, the 80 that equal GCP's value among them. Whether those eggs hold data then has not been looked at.
+8. **The limits for impossible values changed.** The error page excludes "all data with values <50 or >150" in the copies of 2003-12-12, 2004-02-15 and 2006-09-01, and "<55 or >145" in that of 2007-04-16. §11's check removes 55 and 145 as well, as `gcpdata.html` words it ("deviate by 45 or more").
+9. **The daily tables may hold nothing the files do not.** GCP's folders list `summary-<date>.html` for 359 of the 513 days the compared events touch, and for every day of 300 of the 445 events. But of all 4,575 listed, 4,529 are dated 2026-06-30 and 46 are dated 2026-04-27, while the daily files keep the dates of the days after they were taken. So the tables may have been made again this year from the same files. None was opened.
+
+**What the differences look like.**
+- **The mark matters.** 80 of the 181 marked events equal GCP's three decimals, and 3 of the 264 others (Fisher's exact test, two-sided, p = 3.5 × 10⁻³³).
+- **An egg in or out fits their size; normalising alone and a shifted window do not.** From 2000 to 2009 their size does not change with the length of the window, from 60 seconds to 387,900 (correlation of |difference| with log length 0.005). One egg more or less among N moves Z by about √(2/N) at any length. Normalising grows as the square root of the length, and a window off by some seconds falls as one over it. By that measure the difference comes to about 5 eggs an event in 2000 and 2002, 4 in 2003, between 1 and 2 in the other years to 2010, 3 in 2011 and about 1 after that.
+- **Our files hold fewer eggs in 1998 and 1999.** For the Recipe #2 events the verdict holds our number of eggs. It is GCP's for 18 of the 25, and lower for the other seven (#3, #5, #6, #11, #12, #27 and #31). It is never higher. The count does not account for every difference in those years: #8 and #35 have GCP's number (5 and 20) and are 0.62 and 0.21 off, and #31, with 20 for GCP's 21, is 1.64 off, where one egg moves Z by about 0.3.
+- **By kind, from 2000 on,** the events that equal the table are 0 of 32 under 1 hour (one of these is after 2009), 21 of 137 of 1 to 6 hours, 45 of 148 of 6 to 24 and 16 of 102 of 24 or more; 12 of 63 on two or more UTC days, 0 of 9 with several windows (three after 2009), 2 of 5 from the override table and 32 of 222 with a listed egg. After 2009, windows of 24 hours or more match less often than the rest, 16 of 54 against 64 of 127 (two-sided p = 0.014).
+- **2014.** None of the 13 events from #478 (16 April) to #490 (14 December) equals GCP's value, and 14 of the 20 from #491 (16 December) on do. Egg 1251 is on the list from 14 March 2014.
+- **#96 and #110 move the composite by −0.105 between them.** Both are sets of windows that overlap in part. The registry calls them composites of 5 and 3 χ²s, and the pipeline joins their windows instead. That is not why they differ: on made-up windows given the event's own Z the two ways are less than 0.04 apart in nine sets of ten and 0.14 at most, and these two are 0.49 and 1.72 from GCP's (`composite.py`, 20,000 sets each). Without them the composites are 6.891 and 6.980, 0.089 apart.
+- **Some events before 2010 have GCP's data.** Normalising moved those three pages' values by 0.00018 × √seconds on average. Allowing every event that shift, 16 of the 142 events of 2000–2005 are within 0.01 of the table, against 4 by chance, and 15 of the 96 of 2006–2009, against 2.
+- **One prediction of late data fails.** If GCP's calculations used data that came after the file was built, events whose files were built late should match more often. They do not: 1 of the 15 with every file built more than 36 hours after its day is within 0.0015 of GCP's value, against 92 of the 430 others. So late data is a candidate and is not shown.
+
+**The marks, tried on made-up events.** `marks_sim11.py`, kept with the diagnosis's record (sha256 `b26d00a633c433c6be56067485823ebdfaf3afbdcd4f43675048343dcc34fed6`), about ten seconds on 4 processes; 400 made-up sets a row; its seed is its constant `SEED`, set before any draw. Each set has the 419 compared events from 2000 on with their real lengths and kinds, a first value for all of them up to #175 and from #317 on and for 90% of those between (some of the 126 readings may differ), and a daily table for 67%. Data that GCP had and the files lack come in bunches, in amounts chosen so that about as many events match as the differences above suggest (a median of 12, 12 and 80 in the three periods). Five things were varied: the share of that data which covers part of a window only, the share that reached the daily tables, how fast it grows with a window's length, how often GCP's count is off by one, and on how many of the events 176 to 316 the later table's count differs from the one GCP first used (30% where not said). The marks are those of tests 2 (a) and 3 of amendment 2026-12-27. Test 1, the reading by hand, the search over causes, the choice of a definition for the count and the events of 1998 and 1999 are not in it.
+
+| made-up pipeline | sets that meet all the marks |
+|---|---|
+| right; up to half of that data covers part of a window only, and the tables hold none of it (9 settings) | 97.8 to 100% |
+| right; the same with three quarters (3 settings) | 12.8 to 21.2% |
+| right; the tables hold half of it (12 settings) | 96.5 to 99.8% |
+| right; GCP's count off by one on 3 events in 10 (2 settings) | 97.8 and 96.8% |
+| right; the later table's count differs on none, 60 or 90% of events 176 to 316 (6 settings) | 97.5 to 98.8% |
+| wrong on every event of 2000–2005, of 2006–2009, or of both | 0% each |
+| wrong on every window under 1 hour, of 1 to 6 hours, of 6 to 24, of 24 or more | 74.0, 70.0, 93.5 and 94.8% |
+| wrong on windows of 1 to 6 hours, 6 to 24, 24 or more, before 2010 only | 65.7, 95.8 and 98.0% |
+| wrong on every event on two or more UTC days, with several windows, or from the override table | 98.8, 97.5 and 98.5% |
+| wrong on every event with a listed egg in its window (all of 2000–2005 has one) | 0% |
+| wrong on 70, 50, 30 or 15% of events at random | 9.8, 53.2, 84.3 and 95.0% |
+
+So these two tests see a fault that spoils a period, and little that is smaller. A smaller one is for test 1.
+
+**The choice of a definition for the count** (`select_sim.py`, sha256 `d341064c66f85a59e5bf3a75cfcc350b3993a93d12ae52cae0f84e28c2571603`). With made-up counts that have nothing to do with matching, taking in each period the one of eight readings that agrees on the most matches met test 3's marks in 0.5% of 1,500 sets or fewer, in nine settings.
+
+**How chance is counted for a cause** (`chance_sim.py`, sha256 `05e1904813cda0290acba4dfe0fcd8b2fb4caa33b1b59b8258c72d9b40832fb7`; 4,000 sets a row, on the differences and window lengths of the 101 marked events that do not match).
+
+| a cause that is not one | matches by accident | chance as counted | accepted wrongly |
+|---|---|---|---|
+| a window off by a second or an hour (cause 7), values moved by 0.05 to 0.20 | 3.4 | 0.6 | 16% |
+| the same, by the rule adopted | 3.4 | 3.5 | 0.2% |
+| three choices of listed eggs, by the rule adopted | 0.4 | 0.7 | 0% |
+| another divisor, by the rule adopted | 0.2 | 0.3 | 0% |
+| cause 5: four rows left out in every combination, and seven eggs alone and with them (17 tries), by the rule adopted | 1.8 | 2.4 | 0.05% |
+
+A true cause of 5, 8, 12 or 20 of these events is accepted in 18, 58, 94 and 100% of sets if it is cause 7, in 70, 95, 100 and 100% if it is a listed egg, and in 16, 68, 98 and 100% if it is cause 5 with data in all four rows (`chance_sim2.py`, sha256 `eeebdaa3641a26bad1efe604d055692ca3017ddb4ce381f1853d13f966c112cc`).
+
+**How far two right programs can part** (`rounding_sim.py`, sha256 `31e9034c231e0f245b12e0c281566f00276725006c52700bfecc87b7bf3f3187`; about 15 seconds; its seed is its constant `SEED`). Made-up Recipe #1 events of 60 seconds to 30 days were calculated in three ways: with decimal deviations summed second by second; with whole numbers summed backwards and other functions of the same library (SciPy); and with a tail probability summed term by term, with no library function for it. The Z of the first and those of the other two were never more than 4.1 × 10⁻¹³ apart. On an event of 14,400 seconds and 50 eggs, leaving out one of its 720,000 values moved Z by more than 10⁻⁶ in each of 200 tries, and by 0.0008 in the middle one. So test 1's 10⁻⁶ is wide for rounding and does not hide a missing value at that size.
+
+**What was tried and dropped,** all before any first value of events 1 to 316 but the three above, or any egg count from 2000 on, was compared with ours:
+- **a mark of 10 matches a period,** too near what a right pipeline would reach before 2010;
+- **a mark on each kind of event.** The matches after 2009 already met it in every kind with 60 events or more, so it could not fail;
+- **a share of matches among events whose records agree,** which data missing from part of a window would have failed often;
+- **a kind of event judged against its period's rate of matches.** If windows of 24 hours or more really match less often, as after 2009, it would have failed a right pipeline in about half of the made-up sets;
+- **two thirds of the events that do not match, pooled, and only records that agree on four matches in five.** Once the daily tables are taken to hold nothing new, a right pipeline met all the marks with this one in 65 to 83% of sets (`marks_sim7.py`), in about 1% or fewer where three quarters of the missing data covers part of a window only, and in 4% where GCP's count is off by one on 3 events in 10;
+- **the event pages as the only source of first values before 2010,** before the original table was found;
+- **a match to the last digit GCP prints.** On the 49 pages that print χ² to three decimals it would have asked for agreement about a hundred times closer than on a table's Z, and one missing sample would have broken it;
+- **leaving out an event whose page contradicts itself.** That would have lost 19 of the 107 pages with both a χ² and a Z, most of them from 2006–2009;
+- **a mark of its own for 2006–2009 in test 3 (b).** Every number of eggs there is the later table's. If that differs from the number GCP first used on none, 30, 60 or 90% of the events 176 to 316, a right pipeline would have met the marks with this one in 98, 94, 72 and 16% of sets (`marks_sim11b.py`, the same trial with that mark put back).
+
+**The draft was read three times by Claude models that had not worked on it,** one after the other. Each reading changed the rules.
+- *The first found twelve faults.* Among them: a mark that failed a right pipeline in about half of the made-up sets (the one judged against a period's rate, above); chance counted by moves too large to see near misses; one rule that would have blocked the release after a fix; nothing said of a program changed after it had read a file; and the slip about #347 corrected above.
+- *The second found nine.* Among them: GCP's original table was linked and not named; a pass of the band after a fix would have ended the hold with the tests unread; the second program was not told to read the fetched files, and did not compare the eggs one by one; the divisor 7.071, which `analysis_chi.html` states, was not among the causes; and a floor was missing on how many events must have a first value.
+- *Found while correcting it:* the exclusions in the error page's text (point 7) were not among the causes; and the match to the last digit and the leaving out of events, in the list above.
+- *The third found twelve.* Among them: the draft said that the 26 events of 1998 and 1999 make most of the gap, where 2010–2015 makes as much of it; test 2 (b) as worded would have found fault with three events whose registry cells are known to say something else (#96, #110 and #241); a program could be changed for any reason after its result was seen; the hold as built would have opened on a pass of the band after a fix; the outcome's text called a failed reproduction reproduced; the mark for 2006–2009 above; and nothing said that a misreading common to both programs would pass all three tests. It then checked the corrections and found five smaller points in them, which are corrected too. No reader has checked those last corrections.
+
+**What was looked at.** The verdict file, the registry, GCP's results table, the pages named above (the original table and the 128 event pages as said in points 4 and 3), and GCP's folder listings (names, dates and sizes). No daily file, daily table or request form was opened, and no trial value was seen.
+
+**What this does not establish.**
+- **The cause.** That the eggs differ fits the size of the differences. Which eggs, why, and on whose side is not shown.
+- **That the pipeline is right.** 80 equal values from 2010 on show that it computes GCP's statistic on those events. Before 2010 nothing here shows it.
+- **That the archived copies date a change.** Each gives a time by which a rule or a row stood, not when it was made or when GCP's calculations first used it.
+- **The rates at which the marks are met on the real events.** The made-up sets show what the marks can tell apart, under amounts of missing data that are guesses fitted to the differences.

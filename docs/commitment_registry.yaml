@@ -15288,3 +15288,78 @@ commitments:
       is held to §6.7's three statements of it and Appendix A's row in the real document. The old
       tripwire, that §6.7 states no level, is replaced by that test. How often the reading fires
       on the archive is unmeasured.
+
+  - id: s1-check2-failure-diagnosis
+    study: 1
+    source: >
+      docs/pre_registration.md §11 ("Check 2 failed on 2026-12-26, and its cause is looked for under
+      the rules below") and Appendix A ("Phase-1 reproduction, the diagnosis of check 2's failure"),
+      added by docs/amendments.md 2026-12-27
+    statement: >
+      The cause of check 2's failure is looked for by rules fixed before the diagnosis runs. It reads
+      GCP's pages that hold no trial data, the rows inside the 445 compared events' windows (and those
+      causes 4 and 7 try) of the daily files and of the archive cleaned from them, the egg numbers and
+      sample counts of GCP's daily tables, and GCP's request form; it computes GCP's two recipes, and
+      counts and sums each egg's values, and nothing of Phases 3 to 6. Each event is compared with the
+      value GCP first calculated: its original results table's for events 1 to 175, the event page's
+      for 176 to 316, read by two readers who see neither each other's answer nor a value of ours or
+      of a table, and the results table's from 317 on; the list is saved with its SHA-256 before any
+      comparison. An event matches at the third decimal of Z. The diagnosis may name eight causes, each
+      accepted at 5 new matches, p < 0.001 against chance counted by moves of 2 to 20 times the width
+      of a match and by reversing the cause's own changes; what an event's own page says is accepted
+      event by event. Three tests decide, the last two only if at least four in five of each period's
+      events have a first value. One, a second program, by an author who has not seen the pipeline's
+      code, reads the fetched files and finds the same eggs by number, each with the same count and
+      sum of values, and the same Z (1e-6), on all 445 events. Two, each of 1998-1999, 2000-2005,
+      2006-2009 and 2010-2015 has at least 5 matches, p < 0.001 against chance by the moves alone, and
+      68 events' windows and recipes read again by hand from the registry are the pipeline's, but for
+      three known departures (#96, #110 and #241). Three, in each
+      period from 2000 on with 10 or more events that do not match, at least half of them show a
+      difference in GCP's record of the eggs, and they show one more often than the matches do, in
+      2000-2005, in 2010-2015 and over the three periods. A fault of the pipeline's goes to R′'s
+      route, and the hold then ends only if the three tests are met on the corrected values, whether
+      or not check 2 passes; all three met with no fault ends the hold through a new registration
+      commit (s1-check2-explained-release); anything else leaves the hold for a further amendment.
+      The band does not move, every report of the reproduction or of Phases 3 to 5 says that check 2
+      failed, and nothing in Phases 3 to 6 changes but by the fix of a fault.
+    status: absent
+    symbols: []
+    exercised_by: []
+    wired_into: []
+    note: >
+      FILED with amendment 2026-12-27, before anything was built. The diagnosis's
+      programs are not the registered pipeline: they are committed on a branch of their own, named in
+      docs/phase1_diagnostics.md before any of them opens a daily file, and no file of the tree
+      registered at R‴ changes for them. So this entry stays absent here when the diagnosis has run,
+      and its note then says where the programs and the record are.
+
+  - id: s1-check2-explained-release
+    study: 1
+    source: >
+      docs/pre_registration.md, the Lock-in clause ("The code that ends the hold after check 2
+      failed"), §11 ("What follows") and §7.4 (Outcome 2), added by
+      docs/amendments.md 2026-12-27
+    statement: >
+      After check 2 failed, the hold on Phases 3 to 5 ends only on §11's three tests, whether or not
+      check 2 passes after a fix. Code is added that reads the diagnosis's record, lets the steps
+      after check 2 run only if the three tests are met, and has every report say that check 2 failed
+      its band and that the rules were written afterwards, with both composites and each period's part
+      of the gap. Where no fault is found, a new registration commit made as R′ is differs from R‴
+      outside docs/ by that code, its calls and their tests alone; where a fault is fixed, the code
+      goes into the commit that carries the fix. The calibration commit made from it stands for K and the steps
+      after K run again from the main-set clone's build. Check 1 must pass there, and where no fault
+      was found check 2 must give every event the value it had when the three tests were read, to
+      1e-6, or the hold stays. The entry that gives the reading of the three
+      tests, with the record's SHA-256, is filed on OSF before any step of Phases 3 to 5 runs. Outcome
+      2 can then be read, and where check 2 still fails its report says that the published result was
+      not reproduced to its band.
+    status: absent
+    symbols: []
+    exercised_by: []
+    wired_into: []
+    note: >
+      FILED with amendment 2026-12-27. Built when a fault
+      is fixed, or when the three tests are met with none found. The hold as built
+      (s1-phase1-integrity-gate) derives check 2's pass from the figures stored beside it, and seven
+      of the 16 lock-in verdicts import that module, so the code is a new module that the drivers
+      call and not an edit of it.
