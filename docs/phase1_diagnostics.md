@@ -2420,3 +2420,95 @@ A true cause of 5, 8, 12 or 20 of these events is accepted in 18, 58, 94 and 100
 - **Anything about the cause.** Nothing real has been read.
 - **That the programs read GCP's daily tables or its form.** Their layout is taken from GCP's descriptions. One of another shape stops the program, and the change would be shown on a made-up file and committed with its reason.
 - **That the readers and the author are strangers to the pipeline.** All are Claude models, as the amendment says.
+
+---
+
+## 2026-12-27 (second entry) — the diagnosis of check 2 is run: the pipeline's sums are right on all 445 events, tests 2 and 3 are not met, and the hold stays
+
+**Result.** By §11's rules (amendment 2026-12-27) this is "anything else": no fault of the pipeline's is found, the failure is not explained, and the hold stays. Whether the study ends there or goes on with the failure disclosed is for a further amendment. Check 2's own result stands: 6.932 against 7.126.
+
+| test | read | met |
+|---|---|---|
+| 1. The pipeline's sums are right | the second program finds the same eggs, counts and sums, and Z to 10⁻⁶, on 445 of 445 events | yes |
+| 2 (a). At least 5 matches in each period, p < 0.001 | 1998–1999: 2 of 26 (p = 0.17). 2000–2005: 15 of 141. 2006–2009: 37 of 96. 2010–2015: 94 of 181 (each p < 10⁻¹²) | **no** |
+| 2 (b). The 68 windows read by hand | none differs, but for the three known departures | yes |
+| 3 (a). At least half of the events that do not match show another number of eggs | 103 of 126, 54 of 59, 72 of 87 | yes |
+| 3 (b). They show one more often than the matches do | 2000–2005: 103 of 126 against 13 of 15 matches (p = 0.79). 2010–2015: 72 of 87 against 83 of 94 (p = 0.90). Together p = 0.58 | **no** |
+
+**The causes.** 132 events match as registered and 16 more under a cause, 148 of the 444 with a first value.
+
+| cause | matches | expected by chance | accepted |
+|---|---|---|---|
+| 1. An egg not yet on GCP's error list | 12: #457, #458 (egg 2047), #461 to #463 (egg 224), #479, #481 to #483 and #485 to #487 (egg 1251) | 0.1 | yes |
+| 2. Other limits for impossible values | 0 | 2.3 | no |
+| 3. Other data behind the request form | 0; nothing differed | 0 | no |
+| 4. The event's page gives another window | 4: #267, #309, #322, #415 | event by event | yes |
+| 5. Exclusions in the text of the error page | 1 | 1.4 | no |
+| 6. Another divisor | 4 | 4 | no |
+| 7. The window a second or an hour off | 15 | 8 (p = 0.017) | no |
+
+- **The request form** was asked for the first event of each year that does not match, 18 in all, and returned the daily files' rows exactly. By the rules it was not asked again.
+- **GCP's daily tables** exist for 348 of the 500 days the windows touch. Their number of samples is our file's for every egg and block, 681,945 pairs. By the rules they tell nothing and are left out of test 3. Every one is dated 2026, so they were probably made from the files we hold.
+
+**What the failed marks say.**
+- **Test 3 could not do its work.** It supposed that a match means the same number of eggs. GCP's printed number is not ours on 83 of the 94 matches from 2010 on, mostly 1 to 3 higher, though Z agrees in the third decimal. So the printed number is not the number in GCP's sum, by any of the definitions fixed beforehand, and it cannot show where data are missing. The made-up sets the test was tried on did not have this.
+- **1998 and 1999 are not reproduced to the third decimal.** Ten of the 26 are within 0.01, 15 within 0.05. GCP's first values and ours give nearly the same composite there, 1.26 against 1.22. Each event is listed below.
+
+**The size of the differences,** described after the result was known. No rule was fixed for this.
+
+| period | events | median difference in Z | within 0.05 | composite, ours | GCP's first values | GCP's table now |
+|---|---|---|---|---|---|---|
+| 1998–1999 | 26 | 0.024 | 15 | 1.217 | 1.261 | 1.839 |
+| 2000–2005 | 141 | 0.163 | 46 | 4.068 | 4.735 | 3.833 |
+| 2006–2009 | 96 | 0.055 | 47 | 4.098 | 4.699 | 4.156 |
+| 2010–2015 | 181 | 0.007 | 110 | 3.846 | 4.100 | 4.100 |
+| all | 444 | 0.054 | 218 | 6.948 | 7.776 | 7.155 |
+
+Where a page gives several first values the closest to ours is used here, which favours us. With the first one listed, as in the record, GCP's composite is 8.163. From 2000 to 2009 GCP's first values are higher than ours and further from them than its present table is: its own normalisation has since lowered them. The part of check 2's gap made by events that neither match nor show another number of eggs is −0.173.
+
+**1998 and 1999, event by event.** The number of eggs is by the definition that agrees most often.
+
+| event | our Z | GCP's first Z | our eggs | GCP's eggs | match |
+|---|---|---|---|---|---|
+| 3 | 1.152 | 0.545 | 4 | 6 | no |
+| 4 | 1.341 | 1.329 | 5 | 5 | no |
+| 5 | 0.947 | 0.739 | 6 | 9 | no |
+| 6 | -0.002 | 1.080 | 5 | 6 | no |
+| 7 | -1.095 | -1.064 | 5 | 5 | no |
+| 8 | 0.591 | 0.607 | 5 | 5 | no |
+| 9 | 1.219 | 0.601 | 5 | 5 | no |
+| 11 | -0.134 | -0.128 | 6 | 7 | no |
+| 12 | -0.536 | -0.388 | 6 | 7 | no |
+| 13 | -0.933 | -0.931 | 7 | 7 | no |
+| 14 | -1.021 | -1.024 | 8 | 8 | no |
+| 15 | -0.079 | -0.083 | 8 | 8 | no |
+| 16 | -0.709 | -0.719 | 8 | 8 | no |
+| 21 | 0.824 | 0.824 | 9 | 9 | yes |
+| 22 | 0.208 | 0.210 | 10 | 10 | no |
+| 23 | 1.693 | 1.695 | 12 | 12 | no |
+| 24 | 0.371 | 0.372 | 12 | 12 | no |
+| 26 | -0.840 | -0.845 | 11 | 11 | no |
+| 27 | 0.020 | -0.716 | 15 | 17 | no |
+| 28 | 0.506 | 0.459 | 17 | 17 | no |
+| 29 | 1.438 | 1.728 | 17 | 17 | no |
+| 31 | -0.293 | -0.353 | 20 | 21 | no |
+| 32 | 1.820 | 1.995 | 17 | 17 | no |
+| 35 | -0.382 | -0.482 | 20 | 20 | no |
+| 36 | 1.094 | 1.094 | 21 | 21 | yes |
+| 41 | -0.996 | -0.113 | 25 | 25 | no |
+
+**Changes to the programs since `4b4f15cd56c4111e87b89891ba1d783f522605fa`,** each shown on a made-up file and committed with its reason. Everything was computed again, and the verdict is the same before and after.
+- `77c5ac64`: the daily table prints "ones / trials" in one cell. The program had stopped on the first page.
+- `9a6245a6`: a table that ends early (2013-11-05) has no samples in its missing blocks. Our file ends there too.
+- `abf884d4`: cause 4 can average an event over several windows, as GCP's page describes #45.
+- `b92d851d`: **a correction to the list of first values.** GCP's results table and its registry number three compared events differently: the table's rows 344 to 346 are events #345 to #347. Check 2 reads them by the committed list (`configs/published_results_correspondence.json`). `first_values.py` went by the bare number and gave the three events their neighbours' values and numbers of eggs. The list recorded in this day's first entry (`e1e61e4a…`) is wrong there and nowhere else. The corrected one is sha256 `248c9ec24aabbb9ed8bb1518c946c9fc31921c0136329d1a4e3368f96989550e`. It was made after the values had been compared, and the committed list of November leaves no choice in it. None of the three matches, before or after.
+- **The matches:** 146 in the first run, 148 with the other pages read (#322 and #415 added), 148 with the corrected list.
+
+**Cause 4 on the other events.** 218 events outside #176 to #316 matched under no earlier cause, and 200 have a page. Two readers, started afresh, read all 200. For #345 to #347 they were first given the wrong pages, by the same mistake in the numbers, and then read the right ones, where both find nothing (answers' sha256 `65a81897318cc7a78cad745608d0a4c59a668be47a730978ceaea7e021224493` and `650f42fd84ef7a003cba68fde0738e77983d8dee3850632a4b3a4fd20a823704`). Both return words of another calculation on 33. For 23 the words fix the change, and those were written down before any was computed (sha256 `d28e2dd805a5f7c5858afcb2cef94963be42fc9ad55fccb8e3df76c8a3990b4c`). By then the first run had been read, so the writer had seen the two values of the 22 events that differ most, eight of the 23 among them. The windows are the readers' own. On #350 the page agrees with the window used, and on nine the words do not fix a change.
+
+**Checks.** A separate script that shares no code with `decide.py` counts the same 132 matches as registered. The record holds every event's first value, ours, the numbers of eggs and the cause that matches it (sha256 `46ffff9fe4107b1414c74a1da1f133b03c9d88db7b4f5939698ca723908b0e82`). The runs are Vanda jobs 1851752, 1851776 and 1851814.
+
+**What this does not establish.**
+- **That the pipeline is wrong.** An independent program gives the same sums from the same files, and the pipeline gives GCP's third decimal on 94 of 181 events from 2010 on.
+- **That the pipeline is right in §11's sense.** Two of the three tests that were to show it are not met.
+- **Why two thirds of the events differ.** Data that GCP had and these files lack would do it, but nothing here shows it.
