@@ -2383,3 +2383,40 @@ A true cause of 5, 8, 12 or 20 of these events is accepted in 18, 58, 94 and 100
 - **That the pipeline is right.** 80 equal values from 2010 on show that it computes GCP's statistic on those events. Before 2010 nothing here shows it.
 - **That the archived copies date a change.** Each gives a time by which a rule or a row stood, not when it was made or when GCP's calculations first used it.
 - **The rates at which the marks are met on the real events.** The made-up sets show what the marks can tell apart, under amounts of missing data that are guesses fitted to the differences.
+
+---
+
+## 2026-12-27 — before any daily file is read: the programs of check 2's diagnosis are written, tried on made-up files and committed at `4b4f15cd56c4111e87b89891ba1d783f522605fa`; GCP's first values are listed and the list's hash recorded; the 68 windows read by hand are the pipeline's
+
+**Status.** Amendment 2026-12-27 was filed as OSF Update 6 at 18:26 UTC on 2026-12-26, before anything below. No daily file, daily table or answer of the request form has been opened, and no first value has been compared with one of ours.
+
+**The commit.** `4b4f15cd56c4111e87b89891ba1d783f522605fa`, on the branch `s1-check2-diagnosis`, folder `scripts/check2_diagnosis/`. It is not on `main`, and no later step imports it. Its `README.md` lists eleven small choices the rules leave to a program, such as which change an event is read by when two match. They were written before any of the above was opened.
+
+**The filing.** OSF shows the text as sent but for two things it does itself. It drops what stands between angle brackets, so the name of the daily table reads `summary-.html`, and it writes `<` as `&lt;`. Neither changes the meaning, and a filed justification cannot be edited. Only the registration's summary changed; the answer on foreknowledge is the one of the first registration.
+
+**The second program (test 1).**
+- **Its author** is Claude Opus 5.6 at effort xhigh, as the amendment says; the log names no other model. The log shows no file opened outside the author's folder and the study's Python. The project's notes load by themselves when such an agent starts. They gave the author the two composites (6.932 and 7.126), the number of events and the fact that the egg counts differ, and no value of any event.
+- **First the author wrote the calculation from GCP's pages and the registry alone** (`calculation.md`, sha256 `370f5509f10219af2f0ddbdd79ec43ec9ed134a043d6d05808ca846fabec103c`), and only then was given the amendment, the protocol, the error list, the override table and 13 made-up daily files.
+- **The author's text and the amendment's give the same number on 441 of the 445 events.** The other four:
+  - **#241.** The registry calls the prediction two-tailed. The amendment names this departure. GCP's own page for the event makes the test one-tailed, as the pipeline does, and prints both.
+  - **#350, #488 and #505.** The author kept the registry's dates. §5.2 corrects them from GCP's event pages.
+- **No point is settled by GCP's pages against the pipeline,** apart from what the amendment names. The author's list of differences is kept (sha256 `3e42eec95fa76c2fd167233a43a7c0380a684fc417beb529cdbcc2ed46bc2516`). Three of its points concern things no rule covers:
+  - **#340 and #365** have a second line with a date and no time. §5.2 has a rule for a bare time only. The pipeline, the second program and the reader by hand all take the first line's hours.
+  - **`recipe.html` says that from August 2002 "for an interim period" the formal result was a composite of two measures.** The registry names one. Only cause 4 can show it, where an event's page says so.
+  - **#25** (1999, tuning set, not among the 445) is one 30-day window in the override table, and its recipe cell reads "Concat 2-min Z(s) 31 days". It is left as registered.
+- **On the made-up files** the second program and the pipeline give the same eggs, counts, sums and degrees of freedom on all 11 events tried, and the same Z to 4 × 10⁻¹⁴. Their windows and recipes are the same on all 445.
+
+**GCP's first values.**
+- **Two readers read the 128 event pages of #176 to #316,** each alone, each started afresh, with the same instructions (sha256 `516108c44f4d61a0ac8f8e089225383d278ad8a7321f9017b8b453563fb93346`). What counts under the rules is the same for both on every page. A program found every quotation on its page.
+- **444 of the 445 events have a first value.** #182 has none: its page gives no figure. 26 pages give more than one that counts.
+- **The list:** `first_values.json`, sha256 `e1e61e4a490c07872a5323f3acb873cd7ca090961572b3fb89db3f487d27d01e`. `decide.py` refuses any other.
+- **Cause 4 on these pages** is fixed too (sha256 `7bcc6518b41499207bdf76440eabff5be60e64ec71805354156d4d6d0a91fb811`). Both readers return words that give another window for seven events: #183, #202, #254, #263, #267, #282 and #309. On #194 only one reader did, so nothing is tried. The pages of other events are read for this only if the event matches nothing before it.
+
+**The 68 windows (test 2 b).** A third reader, given the rows, §5.2 and the four event pages it cites, wrote down each window and recipe (sha256 `52e24f05fe6fc71c51868c3db2d955fe9a1c3baea9bc8dbcc8a25f8a1425e02e`). All 68 are what the pipeline used. The reader notes the three known departures, and that on #350 and #488 GCP's page gives a weekday and no usable date.
+
+**How the programs were tried.** 40 tests on made-up files and events. The reference for every change of causes 1, 2, 5, 6 and 7 is a direct loop that shares nothing with the programs. 29 deliberate breaks, one at a time, are each noticed; the first round missed four, and the tests were added. The author's own 168 tests pass when run by someone else. Running the whole chain from the command line found an error in `archive_sums.py` that no test reached. It is fixed and has a test.
+
+**What this does not establish.**
+- **Anything about the cause.** Nothing real has been read.
+- **That the programs read GCP's daily tables or its form.** Their layout is taken from GCP's descriptions. One of another shape stops the program, and the change would be shown on a made-up file and committed with its reason.
+- **That the readers and the author are strangers to the pipeline.** All are Claude models, as the amendment says.
