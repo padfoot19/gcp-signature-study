@@ -51,6 +51,8 @@ BREAKS = [
     ("readings.py", "\n        (3600, 0),\n        (0, 3600),", ""),
     ("readings.py", "[c.window]", "[0]"),
     ("readings.py", "together if say", "one if say"),
+    ("first_values.py", "by_registry(results_table(results), numbers)", "results_table(results)"),
+    ("first_values.py", "        if n in gone:\n            continue\n", ""),
     ("first_values.py", "HALF = 0.0005", "HALF = 0.005"),
     ("first_values.py", "FIXES = 0.005", "FIXES = 0.05"),
     ("first_values.py", "if not same(u, v):", "if False:"),

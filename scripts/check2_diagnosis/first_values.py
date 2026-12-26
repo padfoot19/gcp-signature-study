@@ -3,10 +3,12 @@
 
 Events 1 to 175: the Z of GCP's original results table. 176 to 316: the event's own page, read twice; a value stands only
 where both readers' figures give the same. 317 on: the results table held for check 2. GCP's number of eggs is the same
-table's, and for 176 to 316 the results table's.
+table's, and for 176 to 316 the results table's. The results table and the registry number a few events differently;
+the study's committed list (configs/published_results_correspondence.json) says which, as check 2 reads it.
 
     python first_values.py --original results.orig.html --results results.html --pages given/pages \\
-        --reader1 reader1/answers.json --reader2 reader2/answers.json --events compared_events.json --out first_values.json
+        --reader1 reader1/answers.json --reader2 reader2/answers.json --events compared_events.json \\
+        --correspondence ../../configs/published_results_correspondence.json --out first_values.json
 
 A first value is written as an interval of Z, [low, high]: every Z that matches it. That is 0.0005 either side of GCP's
 figure turned into Z, or half a unit of its last printed digit where that is coarser.
@@ -131,6 +133,22 @@ def results_table(page: str) -> dict[int, tuple[str, str]]:
     return out
 
 
+def by_registry(table: dict[int, tuple[str, str]], c: dict) -> dict[int, tuple[str, str]]:
+    """The results table's rows by the registry's numbers. A row whose event the registry does not hold is left out."""
+    to = {x["table"]: x["registry"] for x in c["renumbered"]}
+    gone = {x["table"] for x in c["published_without_registry_row"]}
+    if missing := (set(to) | gone) - set(table):
+        raise Problem(f"the results table has no row {sorted(missing)}")
+    out: dict[int, tuple[str, str]] = {}
+    for n, cells in table.items():
+        if n in gone:
+            continue
+        if to.get(n, n) in out:
+            raise Problem(f"two rows of the results table are event {to.get(n, n)}")
+        out[to.get(n, n)] = cells
+    return out
+
+
 def from_table(cell: str) -> list[dict]:
     i = z_interval("z", cell)
     if i is None:
@@ -162,8 +180,10 @@ def same(a: tuple[list[dict], list[int]], b: tuple[list[dict], list[int]]) -> bo
     return key(a) == key(b)
 
 
-def build(events: list[int], original: str, results: str, reader1: dict, reader2: dict) -> dict:
-    first, table = original_table(original), results_table(results)
+def build(
+    events: list[int], original: str, results: str, reader1: dict, reader2: dict, numbers: dict
+) -> dict:
+    first, table = original_table(original), by_registry(results_table(results), numbers)
     out = {}
     for e in events:
         row: dict = {"values": [], "df": [], "why_none": None}
@@ -196,7 +216,16 @@ def build(events: list[int], original: str, results: str, reader1: dict, reader2
 
 def main() -> None:
     p = argparse.ArgumentParser()
-    for name in ("original", "results", "pages", "reader1", "reader2", "events", "out"):
+    for name in (
+        "original",
+        "results",
+        "pages",
+        "reader1",
+        "reader2",
+        "events",
+        "correspondence",
+        "out",
+    ):
         p.add_argument(f"--{name}", required=True, type=Path)
     a = p.parse_args()
     events = json.loads(a.events.read_text())
@@ -207,16 +236,20 @@ def main() -> None:
             raise Problem(
                 f"{name}: a quote is not on the page, or a value not in its quote: events {wrong}"
             )
+    numbers = json.loads(a.correspondence.read_text())
+    if numbers["snapshot_sha256"] != hashlib.sha256(a.results.read_bytes()).hexdigest():
+        raise Problem("the list of renumbered rows is not of this results table")
     out = build(
         events,
         a.original.read_text("utf-8", "replace"),
         a.results.read_text("utf-8", "replace"),
         r1,
         r2,
+        numbers,
     )
     inputs = {
         n: hashlib.sha256(getattr(a, n).read_bytes()).hexdigest()
-        for n in ("original", "results", "reader1", "reader2")
+        for n in ("original", "results", "reader1", "reader2", "correspondence")
     }
     a.out.write_text(
         json.dumps({"inputs_sha256": inputs, "events": out}, indent=1, sort_keys=True) + "\n"

@@ -667,7 +667,8 @@ def test_the_list_of_first_values():
         "177": page("0.502"),
         "178": {"figures": [], "other_calculation": []},
     }
-    out = fv.build([5, 176, 177, 178, 179, 400], original, results, r1, r2)
+    none = {"renumbered": [], "published_without_registry_row": []}
+    out = fv.build([5, 176, 177, 178, 179, 400], original, results, r1, r2, none)
     assert (
         out["5"]["values"][0]["z"] == 0.005
         and out["5"]["eggs"]["low"] == 15
@@ -681,6 +682,34 @@ def test_the_list_of_first_values():
         "the page gives no figure that fixes Z to within 0.005",
         "no page",
     ]
+
+
+def test_the_results_table_is_read_by_the_registrys_numbers():
+    """Rows 344 to 346 are the registry's 345 to 347, 347 and 508 are in no registry row, and the registry's 344 has none."""
+    c = json.loads((REPO / "configs/published_results_correspondence.json").read_text())
+    table = {n: (f"1.{n:03d}", str(n)) for n in range(1, 514)}
+    got = fv.by_registry(table, c)
+    assert {n: got[n] for n in (343, 345, 346, 347, 348)} == {
+        343: table[343],
+        345: table[344],
+        346: table[345],
+        347: table[346],
+        348: table[348],
+    }
+    assert set(range(1, 514)) - set(got) == {344, 508}
+    row = lambda *x: "<tr>" + "".join(f"<td>{y}" for y in x)
+    page = "<table>" + "".join(
+        row(f"~{n}", "a", "2010", "x", n, "1-sec", z, "0.5") for n, (z, _) in table.items()
+    )
+    out = fv.build([345, 348], "", page, {}, {}, c)
+    assert out["345"]["values"][0]["z"] == 1.344 and out["345"]["eggs"]["low"] == 344
+    assert out["348"]["values"][0]["z"] == 1.348
+    with pytest.raises(fv.Problem):
+        fv.by_registry({n: v for n, v in table.items() if n != 508}, c)
+    with pytest.raises(fv.Problem):
+        fv.by_registry(
+            table, {**c, "published_without_registry_row": c["published_without_registry_row"][1:]}
+        )
 
 
 def test_quotes_are_checked(tmp_path):
