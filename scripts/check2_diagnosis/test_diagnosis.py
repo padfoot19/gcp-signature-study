@@ -497,6 +497,23 @@ def test_the_table_is_read_and_compared():
     ]  # two samples against none
 
 
+def test_a_table_that_ends_early_has_no_samples_after_its_last_block():
+    have = {b: {1: 900, 37: 899} for b in range(60)}
+    page = table_page(have, (1, 37))
+    i = page.index("<tr><td>15:00</td>")
+    short = page[:i] + page[page.index("</table>", i) :]
+    assert short != page
+    assert tb.samples(short) == {b: have.get(b, {}) for b in range(96)}
+    # A file that ends there too does not differ; one that goes on does, for each egg of each later block.
+    ours = {str(b): {"1": 900, "37": 899} if b < 60 else {} for b in range(36, 84)}
+    assert tb.compare(ours, tb.samples(short)) == []
+    ours["60"] = {"1": 900}
+    assert tb.compare(ours, tb.samples(short)) == [{"block": 60, "egg": 1, "file": 900, "table": 0}]
+    gap = page[: page.index("<tr><td>10:00</td>")] + page[page.index("<tr><td>10:15</td>") :]
+    with pytest.raises(tb.Problem):
+        tb.samples(gap)
+
+
 def test_a_table_of_another_shape_stops():
     have = {b: {1: 900, 37: 899} for b in range(96)}
     page = table_page(have, (1, 37))

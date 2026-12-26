@@ -108,6 +108,8 @@ def samples(page: str) -> dict[int, dict[int, int]]:
     for row in grid[k + 1 :]:
         m = re.match(r"(\d\d):(00|15|30|45)(?::00)?\b", row[0]) if row else None
         if m is None:
+            if any(row):
+                raise Problem(f"a row that is not of a block: {row[0]!r}")
             continue
         b = int(m[1]) * 4 + int(m[2]) // 15
         if b in out or b > 95:
@@ -126,8 +128,10 @@ def samples(page: str) -> dict[int, dict[int, int]]:
                 )
             if int(n[2]):
                 out[b][egg] = int(n[2]) // BITS
-    if len(out) != 96:
-        raise Problem(f"{len(out)} blocks, not 96")
+    # A day whose data stop early has rows from 00:00 to the last block with data (2013-11-05): the rest have no samples.
+    if not out or sorted(out) != list(range(len(out))):
+        raise Problem(f"{len(out)} blocks that do not run from 00:00 without a gap")
+    out.update({b: {} for b in range(len(out), 96)})
     if max((n for v in out.values() for n in v.values()), default=0) > 900:
         raise Problem("a block with more than 900 samples")
     return out
