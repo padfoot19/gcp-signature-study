@@ -15,7 +15,7 @@
 #     period reading: out_of_bound_excluded and period_out_of_bound_excluded; error_list and
 #     period_error_list where ERROR_LIST was given. record refuses, writing nothing, while any of
 #     them has no blocks (round 1, K1: the record is written once).
-#   qsub -v STEP=record,KIND=real,PHASE1_VERDICT=<P1OUT>/phase1_reproduction.json,ERA_VERDICT=<ERAOUT>/era_check.json <this file>
+#   qsub -v STEP=record,WORKERS=60,KIND=real,PHASE1_VERDICT=<P1OUT>/phase1_reproduction.json,ERA_VERDICT=<ERAOUT>/era_check.json <this file>
 # THE PHASE-1 HOLD (proposal_v2.tex, Phase 1: "On failure: a Phase 1 hold"): prepare and record read
 # the archive, and a real run (KIND=real) is refused before it reads a file unless PHASE1_VERDICT
 # is the Phase-1 verdict, reproduced at this commit, on an archive covering the main set
@@ -31,12 +31,14 @@
 # run, and any ERA_VERDICT for a dry run, before the interpreter runs.
 # COST (measured 2026-12-26 on one 72-core Vanda node, on made-up archives of the main set's days
 # and events with 25 and with 65 eggs a day; docs/phase3_diagnostics.md, that date): the index and
-# prepare 11 and 17 min; record, which prepares again, about 3.5 h at 25 eggs, 87 min of it Test A's
-# 24 cells. In one process record would take about ten days. The record
-# is the same at any WORKERS; an unused walltime costs nothing.
-# MEMORY: the 65-egg trial held 316 GB, in the genuineness gate's leave-one-egg-out matches: each
-# process holds the index less its egg, about 4 GB, and 54 ran at once. 72 at once would hold about
-# 400 GB. On a node with less, set WORKERS lower: the record is the same.
+# prepare 11 and 17 min; record, which prepares again, about 3.5 h more at 25 eggs and 4 h at 65
+# (that trial drew 500 shuffles; its time is scaled to 10,000), on 72 processes. In one process
+# record would take about ten days. The record is the same at any WORKERS; an unused walltime costs
+# nothing.
+# MEMORY: the 65-egg trial held 400 GB at 72 processes. In the genuineness gate's leave-one-egg-out
+# matches each process holds the index less its egg, about 4 GB, and keeps it: 54 did there. The real
+# archive has had more eggs than a node has cores, so 72 would, for about 470 GB of a node's 500.
+# Record is submitted with WORKERS=60, about 390 GB.
 # TEST C'S BLOCKS stay one core each: 100 nested 5 x 5 CVs in the registered order of draws. Pack
 # them, a contrast to a node: indices 0 to 99 in one line of PACK_FILE, 72 at a time, with
 # scripts/hpc/pack_parallel.pbs (its -P and -q overridden on Vanda):
