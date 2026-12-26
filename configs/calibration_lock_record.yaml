@@ -1,0 +1,118 @@
+schema_version: 4
+registration_commit: 9dca5a30a3daa387e0bdbbde2283ba210c883efc
+previous_registration_commit: b124f83e2e2b4f28ab9375677052d14aa4d9d568
+registry_snapshot_sha256: ee5479c1b987e26d1a62d50e45c2c20dc5461f9fda32bf9a17cc15a240817820
+published_snapshot_sha256: e13d7abe3365296fc58679c2b7cf8635618e35f25e4632b91883fee2bd1cb064
+verdicts:
+- path: battery.json
+  control_id: §9.4 battery (lock-in)
+  sha256: 010eca219980aa5694097310ee1de8c020ff853e96c35534ce37ad11bf1d6432
+  size: 53033
+  commit: 367d4a22c0f229c5b37a3f150be156957bdd92bd
+  carried_over: true
+  changed_files: []
+- path: directional_cells_trigger.json
+  control_id: §7.6 directional cells (§10 Test B trigger)
+  sha256: b9bb6f91aff14f7a3a1af5cfc2f769609be1e4260b361279e83ab6f019207b38
+  size: 1972790
+  commit: 2acecc6aed035acee6fed5452107d818e33adb10
+  carried_over: true
+  changed_files: []
+- path: event_set.json
+  control_id: §6.8.7+§9.1+§9.2 (event-set)
+  sha256: db097fb2850ada487fc56cb66f437db74fa99df64eca854d819e7bc14a46284e
+  size: 272746
+  commit: 0ff8ad6ba30a9ffdba5a7b8c8bbab646f9c24409
+  carried_over: true
+  changed_files: []
+- path: generator_i.json
+  control_id: §6.8.3 generator (i) (event-set)
+  sha256: 9e81fa53469c293f36794158080ba6bcd3fe1e61673ec21dd431347d27cd283f
+  size: 23902
+  commit: 2acecc6aed035acee6fed5452107d818e33adb10
+  carried_over: true
+  changed_files: []
+- path: generator_iii.json
+  control_id: §6.8.3 generator (iii) (event-set)
+  sha256: b894aa71acd2aa3fabd983a094c7c4504b94b150e675b68e96318d2dd6f12b91
+  size: 26956
+  commit: 2acecc6aed035acee6fed5452107d818e33adb10
+  carried_over: true
+  changed_files: []
+- path: generator_iv.json
+  control_id: §6.8.3 generator (iv) (event-set)
+  sha256: 305440141586443670ee708af9951c703bf4aec485f344d54896238b3f950ca4
+  size: 18187
+  commit: 2acecc6aed035acee6fed5452107d818e33adb10
+  carried_over: true
+  changed_files: []
+- path: genuineness_validation.json
+  control_id: §6.8.6
+  sha256: fcd1093e568f0d35a49687b57624e67d0b627e58f56207ddd79d7c2f88e368c5
+  size: 22159
+  commit: 2acecc6aed035acee6fed5452107d818e33adb10
+  carried_over: true
+  changed_files: []
+- path: genuineness_validation_period.json
+  control_id: §6.8.6 (period)
+  sha256: aaead27e9f9c2ef58076fd6e935704d41a22ea83cc4eaae1677ea4ea1082f41d
+  size: 3660069
+  commit: 2acecc6aed035acee6fed5452107d818e33adb10
+  carried_over: true
+  changed_files: []
+- path: mask_family_validation.json
+  control_id: §6.9.9 (validation)
+  sha256: aaca3fb379c8f491473c4679a22ee35936630307c037f8de0d75c1474ce5312e
+  size: 677074
+  commit: 2acecc6aed035acee6fed5452107d818e33adb10
+  carried_over: true
+  changed_files: []
+- path: outcome8_set.json
+  control_id: §6.8(v) (event-set)
+  sha256: d576399b175f34fac74c53fee9d9f58261c8f400d95364fc25174caf7537bc77
+  size: 21495
+  commit: 0ff8ad6ba30a9ffdba5a7b8c8bbab646f9c24409
+  carried_over: true
+  changed_files: []
+- path: period_floors.json
+  control_id: §9.2 (period floors)
+  sha256: 688e63f5de0a0abe05b32c61068e19c547ba90e4524bfb8e98265dfc67e80a22
+  size: 2225965
+  commit: 2acecc6aed035acee6fed5452107d818e33adb10
+  carried_over: true
+  changed_files: []
+- path: period_reading.json
+  control_id: §6.8.7 period reading (event-set)
+  sha256: 07955330cda10b1a62d67ec20b6bf62dcf594789552a7ec7a4c345601fd24b0d
+  size: 2096742
+  commit: 2acecc6aed035acee6fed5452107d818e33adb10
+  carried_over: true
+  changed_files: []
+- path: phase4_enrichment_control.json
+  control_id: phase4_enrichment_control
+  sha256: 7526ec6d73b74e5c4c2878c85f7734baa27a9629e1bc5602713768b8ee5ce641
+  size: 12477
+  commit: 2acecc6aed035acee6fed5452107d818e33adb10
+  carried_over: true
+  changed_files: []
+- path: pseudorandom.json
+  control_id: §6.8.1
+  sha256: 787ea4c091d1a547366285c11067b40e3e066e7c67f8573a47c331f7de59224b
+  size: 6082072
+  commit: fea3f11b1cab990ca739cf0b327eb90c7d5f4116
+  carried_over: true
+  changed_files: []
+- path: shuffled_event.json
+  control_id: §6.8.2
+  sha256: a0db93e1d892eaa50952ef6c778dff72af17f13deabca8c6e6aa0580ee817599
+  size: 2579051
+  commit: 2acecc6aed035acee6fed5452107d818e33adb10
+  carried_over: true
+  changed_files: []
+- path: xor_ablation.json
+  control_id: §6.8.4
+  sha256: 5fddc489c70f617be999d0a666a856398a3b59ef7ecc32cde9877a37306bd64b
+  size: 6685
+  commit: 2acecc6aed035acee6fed5452107d818e33adb10
+  carried_over: true
+  changed_files: []
