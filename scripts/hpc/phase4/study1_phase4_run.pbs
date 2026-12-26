@@ -57,9 +57,10 @@
 #   COUT=$HOME/s1_phase4_clone && mkdir -p "$COUT/logs" && cd "$COUT/logs" && \
 #   C=KIND=clone,REPO=$HOME/gcpsig-p4run,OUTDIR=$COUT,ARCHIVE=$HOME/s1_phase4_clone_archive,CALENDAR=<the pinned calendar.json>,CAL_VENV=$HOME/gcpsig-mm,EXTRA_PYTHONPATH=$HOME/p4ctl-extra
 #   qsub -l walltime=24:00:00 -v STEP=clone,RAW=<the raw archive>,CLONE_RAW=$HOME/s1_phase4_clone_raw,$C "$J"
-#   (after a registration commit made later than K, add to -v: EARLIER_RAW=<the daily files of the
-#    build the earlier code did not finish>; the job then compares them with the new build's and
-#    exits 4 where any differs: stop there, and report it)
+#   (add to the clone step's -v: EARLIER_RAW=<the daily files of the build the earlier registration
+#    commit's code did not finish>,EARLIER_FILES=<how many it wrote>; the job compares them with the
+#    new build's and exits 4 where any differs: stop there, and report it. It does not build without
+#    them)
 #   ... once the clone's archive is labelled complete ...
 #   qsub -v STEP=fit,$C "$J"
 #   qsub -v STEP=scan,BLOCK=0,$C "$J"
@@ -175,14 +176,16 @@ case "$STEP" in
     fi
     : "${RAW:?RAW not set (the main set raw daily files)}"
     : "${CLONE_RAW:?CLONE_RAW not set (a new directory for the clone daily files)}"
+    : "${EARLIER_RAW:?EARLIER_RAW not set (the unfinished build this one is compared with)}"
+    : "${EARLIER_FILES:?EARLIER_FILES not set (how many daily files that build wrote)}"
     /usr/bin/time -v "$PY" "$SCRIPT" clone --raw "$RAW" --clone "$CLONE_RAW" \
       --archive "$ARCHIVE" --workers "$WORKERS" 2>&1 | tee -a "$LOG"
-    # Where an earlier registration commit's code built the clone, the two are compared by the
-    # hashes of their files. A file that differs ends the job at 4, so no step waiting on it runs.
-    if [ -n "${EARLIER_RAW:-}" ]; then
-      "$PY" scripts/study1_clone_compare.py --earlier "$EARLIER_RAW" --later "$CLONE_RAW" \
-        --out "$OUTDIR/clone_compared.json" 2>&1 | tee -a "$LOG"
-    fi
+    # The Lock-in clause (amendment 2026-12-26): the days the earlier registration commit's code had
+    # written are compared by their files' hashes. A difference ends the job at 4, so no step
+    # waiting on it runs.
+    "$PY" scripts/study1_clone_compare.py --earlier "$EARLIER_RAW" \
+      --earlier-files "$EARLIER_FILES" --later "$CLONE_RAW" \
+      --out "$OUTDIR/clone_compared.json" 2>&1 | tee -a "$LOG"
     ;;
   fit)
     if [ "$KIND" = real ]; then

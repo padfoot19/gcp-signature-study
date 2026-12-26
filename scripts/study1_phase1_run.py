@@ -278,12 +278,13 @@ def cmd_status(args: argparse.Namespace) -> int:
         state: LockState | None = read_lock_state(_REPO, driver=Path(__file__))
     except RuntimeError:
         state = None
-    status = run_status(
-        raw_dir=Path(args.raw) if args.raw else None,
-        archive_dir=Path(args.archive) if args.archive else None,
-        out_dir=Path(args.out) if args.out else None,
-        state=state,
-    )
+    with listed_days_left_out():
+        status = run_status(
+            raw_dir=Path(args.raw) if args.raw else None,
+            archive_dir=Path(args.archive) if args.archive else None,
+            out_dir=Path(args.out) if args.out else None,
+            state=state,
+        )
     print(json.dumps(status, indent=1, default=str))
     return 0
 

@@ -109,6 +109,10 @@ def test_every_file_is_as_if_the_day_had_never_been_served(
     assert got.clean(*extra) == 0
     assert f"{DAY} (32)" in capsys.readouterr().out
     assert (got.raw / FETCH_MANIFEST).read_bytes() == fetched, "the fetch's record is its own"
+    assert phase1.main(["status", "--raw", str(got.raw), "--archive", str(got.made[2])]) == 0
+    seen = json.loads(capsys.readouterr().out)["fetch"]
+    assert [row["day"] for row in seen["missing"]] == [str(DAY)]
+    assert seen["listed_days_served"] == [] and not seen["complete"] and seen["cleanable"]
 
     del server.served[DAY]
     want = Steps(tmp_path / "absent", monkeypatch, f"{DAY},absent,2026-12-26,HTTP 404")
@@ -174,11 +178,30 @@ def test_a_left_out_file_must_be_the_one_fetched(
     whole = server.served[DAY]
     server.served[DAY] = redeclared(whole, 32)
     steps = Steps(tmp_path / "s", monkeypatch, LISTED)
-    assert steps.clone() == 0
     path = steps.raw / f"basketdata-{DAY}.csv.gz"
-    path.write_bytes(gzip.compress(gzip.decompress(path.read_bytes()) + b"\n", mtime=0))
+    fetched = path.read_bytes()
+    another = gzip.compress(gzip.decompress(fetched) + b"\n", mtime=0)
+    path.write_bytes(another)
+    assert "sha256" in str(steps.clone())
+    path.write_bytes(fetched)
+    assert steps.clone() == 0
+    path.write_bytes(another)
     assert "sha256" in str(steps.clean())
     assert not steps.made[2].exists()
+
+
+def test_a_listed_day_the_server_does_not_serve_is_read_as_registered(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    server: Any,  # noqa: F811
+) -> None:
+    """There is no file to hold to the record, and a 404 is not what the record says was seen."""
+    del server.served[DAY]
+    steps = Steps(tmp_path / "s", monkeypatch, LISTED)
+    registered = phase1_run.completeness_report(steps.raw, "archive")
+    with listed_days_left_out() as left:
+        assert phase1_run.completeness_report(steps.raw, "archive") == registered
+    assert left == {} and not registered["cleanable"]
 
 
 def test_the_record_lists_no_day_for_a_size_of_200(
@@ -189,6 +212,23 @@ def test_the_record_lists_no_day_for_a_size_of_200(
     monkeypatch.setattr(phase1_run, "DAYS_NOT_HELD_PATH", record)
     with pytest.raises(ValueError):
         listed_trial_sizes()
+
+
+@pytest.mark.parametrize(
+    "row",
+    [
+        LISTED.replace("unreadable", "absent"),
+        LISTED + " in part",
+        LISTED.replace("header", "some header"),
+    ],
+)
+def test_only_a_row_of_this_form_lists_a_day(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, row: str
+) -> None:
+    record = tmp_path / "days.csv"
+    record.write_text(f"day,outcome,seen,evidence\n{row}\n")
+    monkeypatch.setattr(phase1_run, "DAYS_NOT_HELD_PATH", record)
+    assert listed_trial_sizes() == {}
 
 
 def test_the_committed_record_lists_the_two_days() -> None:

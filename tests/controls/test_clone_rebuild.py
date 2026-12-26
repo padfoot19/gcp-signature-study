@@ -60,10 +60,11 @@ def builds(
     return root / "earlier", root / "later", root / "compared.json"
 
 
-def compare(builds: Builds) -> tuple[int, dict[str, Any]]:
+def compare(builds: Builds, files: int = 2) -> tuple[int, dict[str, Any]]:
     earlier, later, out = builds
     out.unlink(missing_ok=True)
-    code = drv.main(["--earlier", str(earlier), "--later", str(later), "--out", str(out)])
+    argv = ["--earlier", str(earlier), "--earlier-files", str(files), "--later", str(later)]
+    code = drv.main([*argv, "--out", str(out)])
     return code, json.loads(out.read_text())
 
 
@@ -94,7 +95,7 @@ def test_one_file_that_is_not_the_same_stops_the_steps(
     builds: Builds, which: int, change: Callable[[Path], object], said: str
 ) -> None:
     change(builds[which] / f"basketdata-{DAYS[0]}.csv")
-    code, record = compare(builds)
+    code, record = compare(builds, files=1 if (which, change) == (0, Path.unlink) else 2)
     assert (code, record["same"]) == (drv.DIFFERS, False)
     lists = ("different", "only_earlier", "only_later")
     assert {k for k in lists if record["daily_files"][k]} == {said}
@@ -117,11 +118,21 @@ def test_it_refuses_what_is_no_such_pair(builds: Builds) -> None:
     assert [p.name for p in earlier.iterdir()] == [CLONE_MARKER_NAME]
 
 
+def test_an_unfinished_build_that_lost_its_last_file_is_refused(builds: Builds) -> None:
+    """What is left of it is the same, and its label names no file."""
+    (builds[0] / f"basketdata-{DAYS[1]}.csv.gz").unlink()
+    with pytest.raises(SystemExit):
+        compare(builds)
+    assert not builds[2].exists()
+    assert compare(builds, files=1)[1]["same"]
+
+
 def test_a_record_is_written_once(builds: Builds) -> None:
     out = builds[2]
+    argv = ["--earlier", str(builds[0]), "--earlier-files", "2", "--later", str(builds[1])]
     out.write_text("{}")
     with pytest.raises(SystemExit):
-        drv.main(["--earlier", str(builds[0]), "--later", str(builds[1]), "--out", str(out)])
+        drv.main([*argv, "--out", str(out)])
     assert out.read_text() == "{}"
 
 

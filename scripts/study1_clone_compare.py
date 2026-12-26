@@ -6,11 +6,15 @@ wrote before it stopped, by their hashes alone (:mod:`gcpsig.controls.clone_rebu
 writes the result to ``--out``, and exits 0 where every file is the same. It exits 4 where any
 differs: the steps after K stop there, and the difference is reported.
 
+``--earlier-files`` is how many daily files the unfinished build is recorded as having written: its
+label names none, so a copy that has lost its last files would otherwise be compared as far as it
+goes. Any other number is refused.
+
 It reads no value, and changes neither build. It writes its record once: an ``--out`` that exists
 is refused.
 
-    python scripts/study1_clone_compare.py \
-        --earlier <the unfinished build's daily files> --later <the new one's> --out <file>
+    python scripts/study1_clone_compare.py --earlier <the unfinished build's daily files> \
+        --earlier-files <their number> --later <the new one's> --out <file>
 """
 
 from __future__ import annotations
@@ -35,6 +39,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     for name in ("--earlier", "--later"):
         parser.add_argument(name, type=Path, required=True)
+    parser.add_argument("--earlier-files", type=int, required=True)
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args(argv)
     if args.out.exists():
@@ -44,6 +49,11 @@ def main(argv: list[str] | None = None) -> int:
         found = compare_with_unfinished(args.earlier, args.later)
     except ValueError as refused:
         raise SystemExit(f"FATAL: {refused}") from None
+    held = found.n_same + len(found.different) + len(found.only_earlier)
+    if held != args.earlier_files:
+        raise SystemExit(
+            f"FATAL: {args.earlier} holds {held} daily files, and {args.earlier_files} were written"
+        )
     unmoved(commit, Path(__file__))
     record = {
         "what": "the main set's pseudorandom clone against an unfinished build, by its files' hashes",

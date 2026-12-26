@@ -106,6 +106,15 @@ HEAD = "c0ffee" * 6 + "abcd"
 _ROOT = Path(__file__).parents[2]
 _DRIVER = _ROOT / "scripts" / "study1_phase4_run.py"
 _JOB = _ROOT / "scripts" / "hpc" / "phase4" / "study1_phase4_run.pbs"
+#: The clone step's variables: the build it makes, and the unfinished one it is compared with.
+CLONE_STEP = {
+    "STEP": "clone",
+    "KIND": "clone",
+    "RAW": "/r",
+    "CLONE_RAW": "/cr",
+    "EARLIER_RAW": "/er",
+    "EARLIER_FILES": "7",
+}
 #: The raw days' eggs and seconds: under the substituted scan the clone's archive is read for its
 #: label alone, so two minutes a day keep the clone and its cleaning fast.
 EGGS = (1, 2, 3)
@@ -2581,7 +2590,7 @@ class TestTheJob:
         assert code == 0 and calls[0][1] == "compose" and "--clone-run" not in calls[0]
 
     def test_the_clone_step_builds_the_clones_archive(self, pinned: PinnedJob) -> None:
-        code, calls = pinned.run(STEP="clone", KIND="clone", RAW="/r", CLONE_RAW="/cr", NCPUS="72")
+        code, calls = pinned.run(NCPUS="72", **CLONE_STEP)
         assert code == 0 and calls[0][1:] == [
             "clone",
             "--raw",
@@ -2602,11 +2611,10 @@ class TestTheJob:
         python = pinned.tmp / "venv/bin/python"
         said = f'case "$1" in *compare.py) exit {differs};; esac\n'
         python.write_text(python.read_text() + said)
-        step = {"STEP": "clone", "KIND": "clone", "RAW": "/r", "CLONE_RAW": "/cr"}
-        code, calls = pinned.run(**step, EARLIER_RAW="/er")
+        code, calls = pinned.run(**CLONE_STEP)
         assert code == differs and [c[0] for c in calls][1:] == ["scripts/study1_clone_compare.py"]
         out = pinned.tmp / "out"
-        want = ["--earlier", "/er", "--later", "/cr"]
+        want = ["--earlier", "/er", "--earlier-files", "7", "--later", "/cr"]
         assert calls[1][1:] == [*want, "--out", str(out / "clone_compared.json")]
 
     @pytest.mark.parametrize("kind", ["clone", "real"])
@@ -2628,13 +2636,23 @@ class TestTheJob:
     @pytest.mark.parametrize(
         "env",
         [
-            {"STEP": "clone", "KIND": "real", "RAW": "/r", "CLONE_RAW": "/cr"},
-            {"STEP": "clone", "KIND": "clone", "CLONE_RAW": "/cr"},
-            {"STEP": "clone", "KIND": "clone", "RAW": "/r"},
+            CLONE_STEP | {"KIND": "real"},
+            *[
+                {name: value for name, value in CLONE_STEP.items() if name != left_out}
+                for left_out in ("RAW", "CLONE_RAW", "EARLIER_RAW", "EARLIER_FILES")
+            ],
             {"STEP": "fit", "KIND": "dry"},
             {"STEP": "fit"},
         ],
-        ids=["a_real_kind", "no_raw", "no_clone_raw", "another_kind", "no_kind"],
+        ids=[
+            "a_real_kind",
+            "no_raw",
+            "no_clone_raw",
+            "no_earlier_build",
+            "no_earlier_count",
+            "another_kind",
+            "no_kind",
+        ],
     )
     def test_a_step_without_what_it_needs_runs_nothing(
         self, pinned: PinnedJob, env: dict[str, str]

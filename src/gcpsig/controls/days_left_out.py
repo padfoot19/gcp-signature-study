@@ -3,8 +3,9 @@
 §4.1 (amendment 2026-12-26): two of the main set's files, of 2012-11-12 and 2012-11-13, are served
 whole and declare a trial size of 32 in their header, where every other file of the main set
 declares 200. The registered parser refuses such a file, and the clone's build and the cleaning each
-stop at the first file it refuses. The days are therefore listed in §4.1's record of the days not held as ``unreadable``, with
-:data:`EVIDENCE` as what was seen, and are left out as the days the server does not serve are.
+stop at the first file it refuses. The days are therefore listed in §4.1's record of the days not
+held as ``unreadable``, with :data:`EVIDENCE` as what was seen, and are left out as the days the
+server does not serve are.
 
 The registered steps read that record, but pass a day it lists only where the fetch's own record says
 the server did not serve it, and these files were fetched. Inside :func:`listed_days_left_out` four
@@ -17,7 +18,9 @@ names of theirs are given a stand-in:
 
 **A day is left out only for the fault it is listed for.** Its file must be the one the fetch
 recorded and must declare the trial size the record gives, which must not be 200; anything else stops
-the step. A file with this fault that is not listed stops it too, at the parser, as before.
+the step. A file with this fault that is not listed stops the clone's build and the cleaning at the
+parser, as before. §7.8-D2's roster reads no trial size and would take such a file, but its
+placements need the cleaning's record, which would not exist.
 
 References
 ----------
@@ -89,7 +92,9 @@ def declared_trial_size(path: Path) -> int:
     raise ValueError(f"{path}: its header declares no trial size")
 
 
-def _held_to_the_record(path: Path, day: date, size: int) -> None:
+def _held_to_the_record(path: Path, rec: DayRecord | None, day: date, size: int) -> None:
+    if rec is None or phase1_run._sha256(path) != rec.sha256:
+        raise ValueError(f"{path.name}: its sha256 is not the fetch manifest's")
     declared = declared_trial_size(path)
     if declared != size:
         raise ValueError(
@@ -106,10 +111,7 @@ def _read_manifest(
         rec = days.get(day)
         if rec is None or rec.status != "fetched":
             continue
-        path = phase1_run._day_file(Path(raw_dir), day)
-        if phase1_run._sha256(path) != rec.sha256:
-            raise ValueError(f"{path.name}: its sha256 is not the fetch manifest's")
-        _held_to_the_record(path, day, size)
+        _held_to_the_record(phase1_run._day_file(Path(raw_dir), day), rec, day, size)
         days[day] = DayRecord(day, "failed", None, None, HEADER_TRIAL_SIZE, rec.size)
         left[day] = size
     return days
@@ -133,6 +135,7 @@ def _missing_why(
 
 def _source_files(
     registered: Callable[[Path, date, date], list[tuple[date, Path]]],
+    fetched: Callable[[Path], dict[date, DayRecord]],
     left: dict[date, int],
     raw_dir: Path,
     first_day: date,
@@ -144,7 +147,7 @@ def _source_files(
         if day not in listed:
             kept.append((day, path))
             continue
-        _held_to_the_record(path, day, listed[day])
+        _held_to_the_record(path, fetched(raw_dir).get(day), day, listed[day])
         left[day] = listed[day]
     return kept
 
@@ -158,7 +161,9 @@ def listed_days_left_out() -> Iterator[dict[date, int]]:
     left: dict[date, int] = {}
     manifest = partial(_read_manifest, phase1_run.read_manifest, left)
     why = partial(_missing_why, phase1_run._missing_why)
-    sources = partial(_source_files, pseudorandom_clone._source_files, left)
+    sources = partial(
+        _source_files, pseudorandom_clone._source_files, phase1_run.read_manifest, left
+    )
     with (
         bound(phase1_run, "read_manifest", manifest),
         bound(era_freeze, "read_manifest", manifest),
