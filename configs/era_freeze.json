@@ -1,0 +1,350 @@
+{
+ "cut": {
+  "days_with_file": 5814,
+  "disagreement": 61021,
+  "optimum_unique": false
+ },
+ "epoch_count": 10,
+ "epochs": [
+  {
+   "first_day": "2000-01-01",
+   "label": "e00",
+   "last_day": "2001-11-26"
+  },
+  {
+   "first_day": "2001-11-27",
+   "label": "e01",
+   "last_day": "2003-05-26"
+  },
+  {
+   "first_day": "2003-05-27",
+   "label": "e02",
+   "last_day": "2004-10-02"
+  },
+  {
+   "first_day": "2004-10-03",
+   "label": "e03",
+   "last_day": "2006-02-28"
+  },
+  {
+   "first_day": "2006-03-01",
+   "label": "e04",
+   "last_day": "2007-10-11"
+  },
+  {
+   "first_day": "2007-10-12",
+   "label": "e05",
+   "last_day": "2009-04-20"
+  },
+  {
+   "first_day": "2009-04-21",
+   "label": "e06",
+   "last_day": "2011-10-11"
+  },
+  {
+   "first_day": "2011-10-12",
+   "label": "e07",
+   "last_day": "2012-08-03"
+  },
+  {
+   "first_day": "2012-08-04",
+   "label": "e08",
+   "last_day": "2013-08-21"
+  },
+  {
+   "first_day": "2013-08-22",
+   "label": "e09",
+   "last_day": "2015-12-31"
+  }
+ ],
+ "event_counts": {
+  "e00": 49,
+  "e01": 48,
+  "e02": 43,
+  "e03": 29,
+  "e04": 36,
+  "e05": 43,
+  "e06": 102,
+  "e07": 28,
+  "e08": 38,
+  "e09": 51
+ },
+ "git_commit": "73d612e5bf0a092843efc627bb2838e7596e6275",
+ "inputs": {
+  "clean_record": {
+   "git_head": "73d612e5bf0a092843efc627bb2838e7596e6275",
+   "sha256": "489267b76102fc14720877443c683b9e17dadd82687cc60ffcd4b16dcd43a9c4"
+  },
+  "days_with_file": 5814,
+  "days_without_file": [
+   "2005-09-28",
+   "2008-07-19",
+   "2008-12-29",
+   "2010-05-01",
+   "2011-08-20",
+   "2011-08-21",
+   "2011-08-22",
+   "2011-08-23",
+   "2012-08-12",
+   "2012-11-12",
+   "2012-11-13",
+   "2014-01-01",
+   "2015-12-14",
+   "2015-12-15",
+   "2015-12-16",
+   "2015-12-17",
+   "2015-12-18",
+   "2015-12-19",
+   "2015-12-20",
+   "2015-12-21",
+   "2015-12-22",
+   "2015-12-23",
+   "2015-12-24",
+   "2015-12-25",
+   "2015-12-26",
+   "2015-12-27",
+   "2015-12-28",
+   "2015-12-29",
+   "2015-12-30",
+   "2015-12-31"
+  ],
+  "error_list": {
+   "path": "/nfs/home/svu/e1353371/gcpsig-k2-run/configs/rotten_eggs.json",
+   "sha256": "45df8b2bd84b540521ad5ab44cfe196481ab0560519c817105b8d982fcd13048"
+  },
+  "fetch_manifest_sha256": "39d42175a9a58bc13db4cee3b3b75a07319c6c0ae7af004c8406cace12b2458c",
+  "header_files_sha256": "27fba5044373c92e19d7773afacfb102010f0639d8432fb46b79cddfd939443c",
+  "parquet_sha256": {
+   "1998.parquet": "dfb19c76a374ff0896aabffe1caadac7909eb11372dab55270ee046c974549b7",
+   "1999.parquet": "2da8c84a7a52880167b7c98f9e371b767929b479ac3a9e766e46472dd6a0b7ee",
+   "2000.parquet": "74a055230a06ffd9088bdb960271bdcdf67713a54a948ada878471c799783f6a",
+   "2001.parquet": "fc60c6664837fe5c5193d08fbae1bbdf850a833b14cfc04bd55c02f6a7fa43f7",
+   "2002.parquet": "b8cca46515ec0f099d4bdbce0a8e94585eb55df666e759d47bb735c9924426de",
+   "2003.parquet": "23e14287ac3d27756c49a31e5792ead0f6a67da3e7e95b37086bc652f36cc279",
+   "2004.parquet": "63cc9fb32a8e7d5af24658e255c5403894c62faebbc984155d690d6efdfe9eb5",
+   "2005.parquet": "86bbb9a42d17e42615fba0dbe42d7f4afbdd378108d45c77d956230ba1587741",
+   "2006.parquet": "7014b00a5b222d8ee36bc64c794297763a256b4c7cb664fe65f410868197bf4b",
+   "2007.parquet": "2820a9d00b45254abe1bda3f6e7b45bcc3547dd2ca2dc77c143b72bef1a6d049",
+   "2008.parquet": "5f05e00ee5e0adc3ea58709069689bb4f009d53ff2c511ae9ea6ff003ea5fb74",
+   "2009.parquet": "be2205b758798e96dcde6d6186c3a9a8e23d6074e98ea9d42c66fb6416e0ff71",
+   "2010.parquet": "c670517a10a57bcb6efcb517343c6208725e5f0d5063b2bc333d81b8d0a169f8",
+   "2011.parquet": "771c742858af4c9a3029f42edaa295d3e71ee884fc7c0ec5f956a27dd3cd23e2",
+   "2012.parquet": "cc5a57c8325084d8d556dd842778aebed7f362a390e2edc7fdcd9225d98da704",
+   "2013.parquet": "a500807e6981959545b71192f5a6f63a09062e1b70bddd2f92c77671490fe3e7",
+   "2014.parquet": "d71100d091166c44736cb6ef347b1ed0b737d442d5999100c5a10bb526ae6f58",
+   "2015.parquet": "659780e41765a014dd5c9122b65fbc0b67444ebaefcccf546df507f4cb029406"
+  },
+  "registered": {
+   "path": "/nfs/home/svu/e1353371/gcpsig-k2-run/configs/registered.yaml",
+   "sha256": "124a62d3644166a57b64f9d2a1a982141958fe31c6e466502518a91ed3c5e04a"
+  },
+  "registry_sha256": "ee5479c1b987e26d1a62d50e45c2c20dc5461f9fda32bf9a17cc15a240817820",
+  "rosters_sha256": "41200e58adcc53d9b07e759c2d0dea4acfcbb4e6e547060a79ee2909d2ee9517",
+  "unsynchronised_eggs": [
+   100,
+   103,
+   107,
+   108,
+   114,
+   1025,
+   1026
+  ]
+ },
+ "kind": "real",
+ "lock_state": {
+  "calibration_commit": "73d612e5bf0a092843efc627bb2838e7596e6275",
+  "code_at_r": true,
+  "configs_moved_since_k": [],
+  "head": "73d612e5bf0a092843efc627bb2838e7596e6275",
+  "head_contains_r": true,
+  "k_descends_from_r": true,
+  "registration_commit": "9dca5a30a3daa387e0bdbbde2283ba210c883efc",
+  "registration_unreadable": false
+ },
+ "merged_epoch_count": 10,
+ "merged_epochs": [
+  {
+   "first_day": "2000-01-01",
+   "label": "e00",
+   "last_day": "2001-11-26"
+  },
+  {
+   "first_day": "2001-11-27",
+   "label": "e01",
+   "last_day": "2003-05-26"
+  },
+  {
+   "first_day": "2003-05-27",
+   "label": "e02",
+   "last_day": "2004-10-02"
+  },
+  {
+   "first_day": "2004-10-03",
+   "label": "e03",
+   "last_day": "2006-02-28"
+  },
+  {
+   "first_day": "2006-03-01",
+   "label": "e04",
+   "last_day": "2007-10-11"
+  },
+  {
+   "first_day": "2007-10-12",
+   "label": "e05",
+   "last_day": "2009-04-20"
+  },
+  {
+   "first_day": "2009-04-21",
+   "label": "e06",
+   "last_day": "2011-10-11"
+  },
+  {
+   "first_day": "2011-10-12",
+   "label": "e07",
+   "last_day": "2012-08-03"
+  },
+  {
+   "first_day": "2012-08-04",
+   "label": "e08",
+   "last_day": "2013-08-21"
+  },
+  {
+   "first_day": "2013-08-22",
+   "label": "e09",
+   "last_day": "2015-12-31"
+  }
+ ],
+ "merges": [],
+ "placements": {
+  "e00": {
+   "git_commit": "73d612e5bf0a092843efc627bb2838e7596e6275",
+   "replicates": 200,
+   "sha256": "c5dabe1fe01e0ee3acb02c91f2b096f078b66dd4d2e3f3606785074dd7266349"
+  },
+  "e01": {
+   "git_commit": "73d612e5bf0a092843efc627bb2838e7596e6275",
+   "replicates": 200,
+   "sha256": "5270cd08f9416d1726c04e0e1ebe820073de05ae8566d4a442ae32d4bbe48515"
+  },
+  "e02": {
+   "git_commit": "73d612e5bf0a092843efc627bb2838e7596e6275",
+   "replicates": 200,
+   "sha256": "941db887eb0992e08a2da2d6a548b794e9eb98a869c4092615614e8e8063c14e"
+  },
+  "e03": {
+   "git_commit": "73d612e5bf0a092843efc627bb2838e7596e6275",
+   "replicates": 200,
+   "sha256": "f6bc6f1d5cacf62d6d347e59f9ec3a9a5ecde69040b95b26a6d40e2c76591c87"
+  },
+  "e04": {
+   "git_commit": "73d612e5bf0a092843efc627bb2838e7596e6275",
+   "replicates": 200,
+   "sha256": "0095ebb0b17198363357be531ebfa8f5d38b5ecd150f4a03384eec255e71b197"
+  },
+  "e05": {
+   "git_commit": "73d612e5bf0a092843efc627bb2838e7596e6275",
+   "replicates": 200,
+   "sha256": "1fb2905fe94cc3664a0a51f5e0cb161aa29b60b6ba2ee198519d720b85fb69e8"
+  },
+  "e06": {
+   "git_commit": "73d612e5bf0a092843efc627bb2838e7596e6275",
+   "replicates": 200,
+   "sha256": "de74325c3b14757e082912e5e27c34848baf36add5ca9418eedc6c598028fbd5"
+  },
+  "e07": {
+   "git_commit": "73d612e5bf0a092843efc627bb2838e7596e6275",
+   "replicates": 200,
+   "sha256": "f701280341f11773c9bb3606250e33d990ac1a953c4ef321d0a5d9c73e711de1"
+  },
+  "e08": {
+   "git_commit": "73d612e5bf0a092843efc627bb2838e7596e6275",
+   "replicates": 200,
+   "sha256": "7b3a53dd97c056c78c5b48abd7c4cae44af0baaa16a60acf061f1c70100b5976"
+  },
+  "e09": {
+   "git_commit": "73d612e5bf0a092843efc627bb2838e7596e6275",
+   "replicates": 200,
+   "sha256": "a8c28549941b43e9e1bcab1c3f164b6117d0c7f106eaaad086febc61beff3133"
+  }
+ },
+ "plan": [
+  {
+   "members": [
+    "e00"
+   ],
+   "n_events": 49,
+   "smallest_baselines": 481
+  },
+  {
+   "members": [
+    "e01"
+   ],
+   "n_events": 48,
+   "smallest_baselines": 473
+  },
+  {
+   "members": [
+    "e02"
+   ],
+   "n_events": 43,
+   "smallest_baselines": 430
+  },
+  {
+   "members": [
+    "e03"
+   ],
+   "n_events": 29,
+   "smallest_baselines": 290
+  },
+  {
+   "members": [
+    "e04"
+   ],
+   "n_events": 36,
+   "smallest_baselines": 360
+  },
+  {
+   "members": [
+    "e05"
+   ],
+   "n_events": 43,
+   "smallest_baselines": 430
+  },
+  {
+   "members": [
+    "e06"
+   ],
+   "n_events": 102,
+   "smallest_baselines": 1004
+  },
+  {
+   "members": [
+    "e07"
+   ],
+   "n_events": 28,
+   "smallest_baselines": 280
+  },
+  {
+   "members": [
+    "e08"
+   ],
+   "n_events": 38,
+   "smallest_baselines": 380
+  },
+  {
+   "members": [
+    "e09"
+   ],
+   "n_events": 51,
+   "smallest_baselines": 505
+  }
+ ],
+ "schema": 2,
+ "span": {
+  "first_day": "2000-01-01",
+  "last_day": "2015-12-31"
+ },
+ "tie_rule": "lexicographic",
+ "what": "\u00a77.8-D2's era freeze (amendment 2026-12-05, second entry): the main set's header rosters cut into E epochs at least disagreement, and D2's merge plan, read from metadata alone, committed before Phase 1 computes any statistic of a trial value",
+ "window_rule": "first_second"
+}
