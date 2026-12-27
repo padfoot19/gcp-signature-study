@@ -30,7 +30,9 @@
 #     statistic of a trial value and before any window feature is built, and re-pin this clone.
 #   STEP=run (array): each epoch's 200 replicates scored by Test A at B = 10,000, task K of TASKS.
 #     It refuses unless HEAD commits OUTDIR/freeze.json byte for byte and the placements and the
-#     archive are the ones the freeze names.
+#     archive are the ones the freeze names. It waits for §11's hold as the real Phases 3-5 do
+#     (amendment 2026-12-27, second entry): PHASE1_VERDICT is the Phase-1 verdict at this commit,
+#     with the release beside it (scripts/study1_failure_disclosed_release.py), or it exits 3.
 #   STEP=compose (one job, light): OUTDIR/era_check.json, the verdict Phases 3 and 5, the
 #     supplementaries and the battery read (ERA_VERDICT).
 # ORDER: after K, the main-set clone's build and the cleaning; the freeze before the reproduction
@@ -88,8 +90,9 @@
 #   qsub -l select=1:ncpus=72:mem=300gb -l walltime=05:00:00 -v STEP=place,TASK=0,TASKS=1,WORKERS=72,$V "$J"
 #   qsub -l select=1:ncpus=1:mem=8gb -l walltime=01:00:00 -v STEP=merge,$V "$J"   # exit 4: place again
 #   (commit OUT/freeze.json as configs/era_freeze.json; the clone's HEAD must commit it)
-#   qsub -l select=1:ncpus=2:mem=16gb -v STEP=run,TASK=0,TASKS=1,WORKERS=2,PILOT=2,$V "$J"     # pilot
-#   qsub -J 0-3 -v STEP=run,TASKS=4,$V "$J"
+#   P1=PHASE1_VERDICT=<Phase 1's OUTDIR>/phase1_reproduction.json
+#   qsub -l select=1:ncpus=2:mem=16gb -v STEP=run,TASK=0,TASKS=1,WORKERS=2,PILOT=2,$P1,$V "$J" # pilot
+#   qsub -J 0-3 -v STEP=run,TASKS=4,$P1,$V "$J"
 #   qsub -l select=1:ncpus=1:mem=8gb -l walltime=01:00:00 -v STEP=compose,$V "$J"
 # ===========================================================================
 #PBS -P CFP05-SF-180
@@ -183,8 +186,14 @@ case "$STEP" in
     TASK="${TASK:-${PBS_ARRAY_INDEX:-}}"
     : "${TASK:?the $STEP step is an array subjob (qsub -J 0-K) or names its TASK}"
     : "${TASKS:?TASKS not set: the number of tasks the work is split over}"
+    if [ "$STEP" = run ]; then
+      : "${PHASE1_VERDICT:?PHASE1_VERDICT not set: the run waits for the Phase-1 hold}"
+    else
+      PHASE1_VERDICT=""
+    fi
     /usr/bin/time -v "$PY" "$SCRIPT" "$STEP" --task "$TASK" --tasks "$TASKS" \
-      --workers "$WORKERS" --out "$OUTDIR" ${PILOT:+--pilot "$PILOT"} 2>&1 | tee -a "$LOG"
+      --workers "$WORKERS" --out "$OUTDIR" ${PILOT:+--pilot "$PILOT"} \
+      ${PHASE1_VERDICT:+--phase1-verdict "$PHASE1_VERDICT"} 2>&1 | tee -a "$LOG"
     ;;
   compose)
     "$PY" "$SCRIPT" status --out "$OUTDIR" 2>&1 | tee -a "$LOG"

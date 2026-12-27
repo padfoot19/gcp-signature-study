@@ -45,7 +45,10 @@ import gcpsig.alternatives.battery_run as br
 import gcpsig.supervised.main_set_outcome as mso
 from gcpsig.acquisition import phase1_run
 from gcpsig.acquisition.day_of_year import TOLERANCES, DayStatistic, read_against
-from gcpsig.acquisition.failure_disclosed import release_beside
+from gcpsig.acquisition.failure_disclosed import (
+    release_beside,
+    released_with_the_failure_disclosed,
+)
 from gcpsig.acquisition.phase1_run import (
     CLEAN_RECORD,
     RELEASED_CLEANING_KEYS,
@@ -5343,6 +5346,14 @@ class TestThePhase1Hold:
         assert script.main(world.argv()) == 3
         assert not world.out.exists()
 
+    def test_a_verdict_replaced_after_it_was_read_holds_the_report(self, world: World) -> None:
+        """The composer reads the verdict once and the hold reads it again, by its path: replaced in
+        between, by another that also releases, it is the hold's to refuse."""
+        inputs = world.inputs()
+        world.edit("phase1", lambda d: d.update(notes="replaced after it was read"))
+        with pytest.raises(Phase1HoldError):
+            mso.compose_outcome_report(inputs)
+
     def test_check_2_failing_gives_the_report_which_says_so(
         self, world: World, capsys: pytest.CaptureFixture[str]
     ) -> None:
@@ -8496,14 +8507,16 @@ def _day_of_year(world: World, monkeypatch: pytest.MonkeyPatch) -> dict[str, Any
         return _DOY_DAYS
 
     monkeypatch.setattr(phase1_run, "archive_day_statistics", statistics)
-    phase1_run.day_of_year_diagnostic(
-        archive,
-        out,
-        phase1_verdict=world.phase1,
-        registered_path=world.registered_path,
-        state=AFTER_K,
-        git_head=world.repo.registration,
-    )
+    # As its driver runs it: §11's hold stands in for the registered one.
+    with released_with_the_failure_disclosed():
+        phase1_run.day_of_year_diagnostic(
+            archive,
+            out,
+            phase1_verdict=world.phase1,
+            registered_path=world.registered_path,
+            state=AFTER_K,
+            git_head=world.repo.registration,
+        )
     path = out / phase1_run.DAY_OF_YEAR_FILE
     doc: dict[str, Any] = json.loads(path.read_text(encoding="utf-8"))
     doc["import_manifest"] = recs.tie_manifest(world.repo.blobs)
@@ -8743,15 +8756,23 @@ class TestTheDayOfYearDiagnostic:
         self, world: World, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """Phase 1's verdict changed and every run re-pointed but this record: refused, by the
-        check across the inputs; the record re-pointed too, the report is written."""
+        check across the inputs. Saying of check 2's failure what the new release says is not
+        enough: the verdict it names is still another. That re-pointed too, the report is
+        written."""
         _day_of_year(world, monkeypatch)
         kept = world.day_of_year
         world.day_of_year = None
         world.edit("phase1", lambda d: d.update(notes="the verdict, changed"))
         world.day_of_year = kept
-        with pytest.raises(mso.OutcomeInputError) as refused:
-            mso.compose_outcome_report(world.inputs())
-        assert refused.value.source == "inputs"
+        said = json.loads(world.phase3.read_text())["phase1_verdict"]["failure_disclosed"]
+        for says_so in (False, True):
+            if says_so:
+                world.edit(
+                    "day_of_year", lambda d: d["phase1_verdict"].update(failure_disclosed=said)
+                )
+            with pytest.raises(mso.OutcomeInputError) as refused:
+                mso.compose_outcome_report(world.inputs())
+            assert refused.value.source == "inputs"
         sha = hashlib.sha256(world.phase1.read_bytes()).hexdigest()
         world.edit("day_of_year", lambda d: d["phase1_verdict"].update(sha256=sha))
         assert self._reports(world)[1]["day_of_year"]["status"] == "reported"

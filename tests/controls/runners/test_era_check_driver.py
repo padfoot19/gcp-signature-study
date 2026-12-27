@@ -52,7 +52,15 @@ from gcpsig.controls.runners.era_check import EpochReplicate
 from gcpsig.paths.features import N_CHANNELS
 from gcpsig.paths.signature import HEADLINE_DEPTH
 from tests._system_path import SYSTEM_PATH
-from tests.acquisition.phase1_days import AFTER_K, AFTER_R, DRAFT, HEAD
+from tests.acquisition.phase1_days import (
+    AFTER_K,
+    AFTER_R,
+    BROKEN_RELEASES,
+    DRAFT,
+    HEAD,
+    break_release,
+    write_phase1_verdict,
+)
 from tests.controls import era_records as er
 from tests.test_registered import _document, _written
 
@@ -829,11 +837,39 @@ class TestARealRunReadsTheCommittedFreeze:
         monkeypatch.setattr(drv, "read_lock_state", lambda *_a, **_k: AFTER_K)
         data = (world.out / drv.FREEZE_FILE).read_bytes()
         monkeypatch.setattr(ef, "committed_freeze", lambda _repo: data)
+        # Released by §11's hold, whose own cases are test_the_phase_1_hold_comes_first's.
+        verdict = write_phase1_verdict(world.tmp / "p1" / "phase1_reproduction.json", HEAD)
+        step = world.step
+
+        def held_step(name: str, *extra: str) -> list[str]:
+            given = ("--phase1-verdict", str(verdict)) if name == "run" else ()
+            return step(name, *given, *extra)
+
+        monkeypatch.setattr(world, "step", held_step)
         return world
 
     def test_the_committed_freeze_lets_the_run_through(self, real: World) -> None:
         assert code(real.step("run")) == 0
         assert store.recorded_by_commit(real.out, "replicates/e00", 3) == {HEAD: 3}
+
+    @pytest.mark.parametrize("held", ["none", "absent", "another_commit", *BROKEN_RELEASES])
+    def test_the_phase_1_hold_comes_first(
+        self, real: World, monkeypatch: pytest.MonkeyPatch, held: str
+    ) -> None:
+        """§11 (amendment 2026-12-27, second entry): the run computes Test A on the real archive after
+        check 2, so it waits with Phases 3-5. Exit 3, before the freeze or the archive is read; the
+        mirror is the test above. Check 2 passes in the made-up verdict, which decides nothing."""
+        monkeypatch.setattr(ef, "committed_freeze", _reached)
+        verdict = real.tmp / "held" / "phase1_reproduction.json"
+        if held != "absent":
+            write_phase1_verdict(verdict, "d" * 40 if held == "another_commit" else HEAD)
+        if held in BROKEN_RELEASES:
+            break_release(verdict, held)
+        argv = ["run", "--out", str(real.out)]
+        if held != "none":
+            argv += ["--phase1-verdict", str(verdict)]
+        assert code(argv) == ORDER_REFUSED
+        assert not (real.out / "replicates").exists()
 
     def test_no_committed_freeze(self, real: World, monkeypatch: pytest.MonkeyPatch) -> None:
         def none(_repo: Path) -> bytes:
@@ -1214,9 +1250,17 @@ class TestTheJob:
         job = _pinned(tmp_path)
         code_, calls = job.run(STEP=step, TASKS="4")
         assert code_ != 0 and calls == []  # neither an array index nor a TASK
-        code_, calls = job.run(STEP=step, TASK="1", TASKS="4", WORKERS="2", PILOT="2")
+        given = {"STEP": step, "TASK": "1", "TASKS": "4", "WORKERS": "2", "PILOT": "2"}
+        if step == "run":  # it waits for the Phase-1 hold, so it names the verdict
+            code_, calls = job.run(**given)
+            assert code_ != 0 and calls == []
+            given["PHASE1_VERDICT"] = "/p1/phase1_reproduction.json"
+        code_, calls = job.run(**given)
         assert code_ == 0
         call = calls[0]
+        assert ("--phase1-verdict" in call) is (step == "run")
+        if step == "run":
+            assert call[call.index("--phase1-verdict") + 1] == "/p1/phase1_reproduction.json"
         assert call[1] == step and call[call.index("--task") + 1] == "1"
         assert call[call.index("--tasks") + 1] == "4" and call[call.index("--pilot") + 1] == "2"
 

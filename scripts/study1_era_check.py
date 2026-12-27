@@ -50,6 +50,9 @@ Steps
   features built and scored by Test A at B = 10,000. A real run refuses unless HEAD commits the
   freeze byte for byte as ``OUT/freeze.json``, every placement group is the one the freeze names
   by digest, and the archive is the one whose index the freeze read, by its parquet's sha256s.
+  It computes Test A on the real archive after §11's check 2, so a real run waits for §11's hold as
+  the real Phases 3-5 do (``--phase1-verdict FILE``, the release beside it; amendment 2026-12-27,
+  second entry), and exits 3 while it stands, before it reads the archive.
 - ``compose --out OUT``: the verdict, written once to ``OUT/era_check.json`` and read back as its
   readers read it (:func:`gcpsig.controls.era_freeze.era_verdict_failures`); a real run's that
   does not read back exits 1. The verdict carries E′, the freeze's epoch count after the merge
@@ -101,7 +104,8 @@ Usage::
     python scripts/study1_era_check.py place --task 0 --tasks 4 --workers 24 --out OUT
     python scripts/study1_era_check.py merge --out OUT
     git add configs/era_freeze.json && git commit   # OUT/freeze.json, byte for byte
-    python scripts/study1_era_check.py run --task 0 --tasks 4 --workers 24 --out OUT
+    python scripts/study1_era_check.py run --task 0 --tasks 4 --workers 24 --out OUT \
+        --phase1-verdict P1OUT/phase1_reproduction.json
     python scripts/study1_era_check.py compose --out OUT
 
 References
@@ -136,6 +140,7 @@ from gcpsig.acquisition.phase1_run import (
     REGISTRY_SNAPSHOT_SHA256,
     Contact,
     ContactOrderError,
+    Phase1HoldError,
     _parquet_digests,
     read_clean_record,
     read_lock_state,
@@ -165,6 +170,7 @@ from gcpsig.eventset.index import build_archive_index
 from gcpsig.eventset.plan import PlannedWindow
 from gcpsig.mmd.permutation import B_PREREG, ProtocolViolationError, require_prereg_permutations
 from gcpsig.registered import DEFAULT_REGISTERED_PATH, load_registered
+from gcpsig.supervised.phase3.driver import admit_archive_run
 from gcpsig.supervised.phase3.many_core import index_by_year
 
 _REPO = Path(__file__).resolve().parents[1]
@@ -798,6 +804,13 @@ def cmd_run(args: argparse.Namespace) -> int:
     if not 0 <= args.task < args.tasks:
         raise ValueError(f"--task {args.task} is outside 0 .. {args.tasks - 1}")
     contact = _contact(plan)
+    try:
+        admit_archive_run(
+            args.phase1_verdict, synthetic_stand_in=plan["kind"] != REAL, git_head=commit
+        )
+    except Phase1HoldError as held:
+        print(f"refused by the Phase-1 hold: {held}", file=sys.stderr)
+        raise SystemExit(ORDER_REFUSED) from None
     freeze = _freeze(out, plan)
     replicates = int(plan["replicates"])
     units = [(m.label, r) for m in freeze.plan for r in range(replicates)]
@@ -939,6 +952,13 @@ def _parser() -> argparse.ArgumentParser:
         s.add_argument("--workers", type=int, default=1)
         s.add_argument("--pilot", type=int, default=None)
         s.add_argument("--out", required=True)
+        if name == "run":
+            s.add_argument(
+                "--phase1-verdict",
+                type=Path,
+                default=None,
+                help="a real run's: the Phase-1 verdict at this commit, its release beside it",
+            )
         s.set_defaults(fn=fn)
     m = sub.add_parser("merge")
     m.add_argument("--out", required=True)
@@ -954,7 +974,7 @@ def _parser() -> argparse.ArgumentParser:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    """Parse arguments and run one step; the Lock-in clause's refusal exits 3, any other 1."""
+    """Parse arguments and run one step; the Lock-in clause's refusal and §11's exit 3, others 1."""
     args = _parser().parse_args(argv)
     try:
         return int(args.fn(args))
