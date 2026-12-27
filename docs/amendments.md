@@ -16603,3 +16603,115 @@ The timings on the right are of made-up archives with the main set's days and ev
 - `docs/phase1_diagnostics.md` 2026-12-07 (second entry) — **unmeasured** in its part B, for the same reason; its count of events stands.
 
 **Status:** post-registration. Documents only: no file outside the documents directory changes. Filed on OSF as an update to the registration before the diagnosis opens a daily file. The protocol owner chose on 2026-12-26 that the cause be looked for before anything else, by rules fixed first. Three Claude models that had not worked on the draft read it one after the other, and found twelve, nine and twelve faults. All are corrected here (the diagnostics entry), and the third checked the corrections. The owner approved this text on 2026-12-27.
+
+## 2026-12-27 (second entry) — §11's diagnosis does not explain why check 2 failed: the study goes on with the failure disclosed, once a second program has found every value of the main set's cleaned archive in the files as fetched; nothing in Phases 3 to 6 changes
+
+**Status of analysis at time of amendment:** after K′ (`73d612e5bf0a092843efc627bb2838e7596e6275`) and F (`e5153e515e25cfb3e88dd467b34b8a396c8cefec`), as in this day's first entry.
+- **The diagnosis was run on 2026-12-27** under that entry's rules, filed before it as OSF Update 6 (`docs/phase1_diagnostics.md` 2026-12-27, second entry). Test 1 is met, tests 2 and 3 are not, and no fault of the pipeline's is found.
+- **Not run:** the scan of the real main set, and every part of Phases 3 and 5. No result of theirs exists.
+- **Read of the main set's values:** by programs only, the rows inside the 445 compared events' windows and the windows causes 4 and 7 try. They give each event's Z by GCP's recipes, which the protocol's check 2 gives too.
+
+**What the unamended protocol would have produced:** no result for Phases 3 to 5. §11 leaves the hold in place and has a further amendment decide whether the study ends there or goes on with the failure disclosed.
+
+**Sections affected:**
+- `pre_registration.md` §11: one block added, after the paragraph "Whatever is found".
+- `pre_registration.md`, the Lock-in clause: two sentences added where it says when Phases 3–5 run, and one paragraph after "The code that ends the hold after check 2 failed".
+- `pre_registration.md`, Appendix A: one row added, after "Phase-1 reproduction, the diagnosis of check 2's failure", and a pointer to it at that row's end: "_(what ends the hold is now the next row: amendment 2026-12-27, second entry)_".
+- `pre_registration.md`, the header: R⁗'s hash recorded after R‴'s, in the same form, with this entry named beside it, in a commit of its own after R⁗.
+- `configs/registered.yaml`, with `configs/calibration_lock_record.yaml` and `configs/era_freeze.json`: removed in R⁗, as the Lock-in clause has it for a new registration commit. K″ and the freeze commit after it add them again. No registered value changes.
+- `proposal_v2.tex` §5.1, Phase 1's gate: sentences added after the one on the three tests. The PDF is rebuilt.
+- `pre_registration.md` §7.4 and `proposal_v2.tex` §7.2 do not change: Outcome 2 already says how it reads where check 2 still fails when the hold ends.
+- `docs/commitment_registry.yaml`: one entry added, `s1-check2-failure-disclosed-release`, and the notes of the two that this day's first entry added brought up to date.
+- `proposal_study2.tex` is not affected; this is Study 1.
+
+**New text**, §11, after "Whatever is found, …":
+
+> **The diagnosis was run on 2026-12-27, and the study goes on with the failure disclosed** *(amendment 2026-12-27, second entry)*. One of the three tests is met and two are not (`docs/phase1_diagnostics.md` 2026-12-27, second entry). No fault of the pipeline's is found, and the failure is not explained.
+> - **Test 1 is met.** The second program finds the same eggs, counts, sums and Z on all 445 events.
+> - **Test 2 is not met.** Two of the 26 events of 1998 and 1999 match, and five were needed. The other periods pass, with 15 of 141, 37 of 96 and 94 of 181, and so does the reading by hand.
+> - **Test 3 is not met.** GCP's printed number of eggs differs from ours as often on the events that match as on the others: from 2010 on, 83 of 94 against 72 of 87. So it is not the number GCP's sums were made with, and it cannot show where data are missing.
+>
+> The tests stand as they were read. They are not changed and not read again, and they no longer decide whether the hold ends.
+>
+> *What ends the hold.* Three conditions, all met before any step of Phases 3 to 5 reads the real archive:
+> 1. **Every value of the main set is the files'.** The second program reads each daily file of the main set as fetched, and takes out what GCP's error list covers and what lies outside 0 to 200. Days the archive does not hold must be those §4.1 leaves out and no others. On every other day it finds the same eggs with a value at the same seconds, and the same value at each. The archive of §8's error-list arm is compared in the same way, with that arm's further exclusions taken out too. This reads the whole of the main set, baseline windows included. It computes no statistic, and it prints and saves only how many values are equal and how many are not. A difference, or a file it cannot read, is settled from this document and GCP's pages. If the archive is wrong, it is fixed by the Lock-in clause's route. If the second program is wrong, it is corrected with the reason and run again, and both runs are reported.
+> 2. **Check 1 passes.**
+> 3. **Check 2 gives what it gave.** It compares the same 445 events and gives each the Z of the diagnosis's record, to within 10⁻⁶. It is expected to fail its band again, and that no longer holds the later phases.
+>
+> If one of them is not met, the hold stays.
+>
+> *What every report says.* Every report of the reproduction or of a result of Phases 3 to 5 says so where it gives the result, and its abstract says that the check against GCP's published result failed. The report gives:
+> - that check 2 failed its band, 6.932 against 7.126 with a limit of 0.05, with both composites and each period's part of the gap;
+> - that the three tests were written after that failure, and which of them were not met;
+> - that no fault was found and the cause is not known;
+> - that the decision to go on was made after both failures and before any result of Phases 3 to 5.
+>
+> *What the failure is not used for.* No result of Phases 3 to 5 is set aside, strengthened or weakened by us because check 2 failed, whichever way the result falls. §7.4's wording of Outcome 2 is the only place where it enters a reading. The results are of the archive as GCP served it in December 2026, cleaned by its error list. They are not said to be of the data behind GCP's published values, since on two thirds of the compared events the two are not the same to the third decimal.
+
+**New text**, the Lock-in clause, after "Since then they wait for §11's three tests, whether or not it passes later *(amendment 2026-12-27)*.":
+
+> The tests were read that day, and two of the three are not met. Phases 3–5 now wait for the three conditions under which §11 goes on with the failure disclosed *(amendment 2026-12-27, second entry)*.
+
+**New text**, the Lock-in clause, after the paragraph "The code that ends the hold after check 2 failed":
+
+> **The code that ends the hold with the failure disclosed** *(amendment 2026-12-27, second entry)*. It takes the place of the code the paragraph before this one describes, and goes by the same route. A new registration commit, R⁗, differs from R‴, outside `docs/`, by this code, the lines by which the steps and the outcome's report call it, and their tests alone. The hold is called from the steps' own drivers, so that no file a lock-in verdict rests on has to change; if one must, that verdict is run again, as this clause says. R⁗ is made, recorded, filed on OSF and checked as R′ is, from the commit at which check 2 failed, and it carries the amendment entry that decides to go on. The code lets the steps after check 2 run only if §11's three conditions are met, reads Outcome 2 as §7.4 words it, and has every report say what §11 requires. It takes the 445 values from the diagnosis's record (SHA-256 `46ffff9fe4107b1414c74a1da1f133b03c9d88db7b4f5939698ca723908b0e82`) and from no other. The second program's comparison of the whole main set runs once R⁗ is filed, on the two archives cleaned for check 2, the primary analysis's and the error-list arm's. It counts for the archives cleaned again later if every yearly file has the same SHA-256, and otherwise it is run again on those. Its program is committed and named in `docs/phase1_diagnostics.md` before it opens a daily file. The calibration commit made from R⁗, K″, stands for K, and the steps this clause orders after K run again from it, the main-set clone's build first.
+
+**New row**, Appendix A:
+
+> | Phase-1 reproduction, going on after check 2's failure | — | the diagnosis's tests 2 and 3 are not met and no longer decide; the hold ends if (1) a second program finds in the fetched files every value of the main set's cleaned archive, the same eggs at the same seconds with the same values, on every day but those §4.1 leaves out, and the same for the error-list arm's archive with that arm's exclusions, (2) check 1 passes, and (3) check 2 compares the same 445 events and gives each the Z of the diagnosis's record to within 10⁻⁶, whether or not it passes its band; every report, and its abstract, says that check 2 failed _(added 2026-12-27, second entry, after the diagnosis)_ | §11 |
+
+**New sentences**, `proposal_v2.tex` §5.1, Phase 1's gate, before "This is a gate, not a sanity check":
+
+> The three tests were read that day. The first is met and the other two are not: two of the 26 events of 1998 and 1999 match, where five were needed, and GCP's printed number of eggs differs on the events that match as often as on the others. No fault of the pipeline's was found, and the failure is not explained. The study goes on with the failure disclosed. The hold ends once a second program has found every value of the main set's cleaned archive in the files as fetched, and the two checks give what they gave; every report, and its abstract, then says that the second check failed (amendment 2026-12-27, second entry).
+
+**Why the study can go on.**
+1. **The later phases do not use what failed.** They read the cleaned files and the events' windows. None reads GCP's Z values, its recipes or its composite. What they do use has been checked by another program: the values inside the 445 events' windows by test 1, and the windows of all 510 events, which the second program works out alike from GCP's registry and the study's list of window corrections; 68 were also read by hand.
+2. **What had not been checked is checked first.** Test 1 saw only the events' windows. Phases 3 to 5 also read the baselines, which are most of the main set. The first condition covers every value.
+3. **Test 2 failed on years no test of Phases 3 to 5 reads,** 1998 and 1999. That does not turn it into a pass: the test counts as not met, and every report says so.
+4. **Test 3 rested on a wrong assumption of ours,** that a matching event has GCP's printed number of eggs. The made-up sets it was tried on were built on the same assumption, so the trials could not show it.
+
+**What is not known, and could matter.** On two thirds of the events GCP's first value is not ours to the third decimal, half of all 444 differ by more than 0.05, and GCP's are the higher from 2000 to 2009. GCP may have had data that these files lack. Data lost for reasons that have nothing to do with their values would cost Phases 3 to 5 power and would not favour a result. Data lost for other reasons could favour one, and nothing here would show it.
+
+**What is given up, stated.**
+- **The rule this day's first entry made.** It lets the hold end by itself only if all three tests are met. The same day, with two of them not met, this entry ends it on other conditions, written with those results known. The first entry left that decision open, but a reader may still fairly hold it against the study, and every report gives them what they need to do so.
+- **The gate as `proposal_v2.tex` meant it:** "an archive we cannot reconcile with the published result is one whose cleaning we do not yet understand, and every subsequent comparison would inherit that". The cleaning is now checked against the files. What GCP did with them is still not understood, and the later results do inherit that.
+- **A claim about GCP's own result.** The study can no longer say that it reproduced it. A null result will read "not reproduced to its band".
+
+**Chosen over:**
+- **Stopping here.** The failure would be the study's only finding on the main set, though nothing found so far says that the files or the windows are wrong.
+- **New tests in place of the two that failed.** They would be written knowing the answer.
+- **Going on with only the events that match, or only the later years.** Either would choose the data after seeing how they fell, and the registered analysis would no longer be the one that is run.
+- **Looking further for the cause.** The eight causes fixed beforehand have been tried. With some 60 eggs in a window, a free search finds a match by chance.
+- **Waiting for GCP to say what it used.** It can be asked at any time, and an answer would be reported. The later phases do not depend on it.
+
+**Measurements affected:**
+- `docs/phase1_diagnostics.md` 2026-12-27 (second entry) — **basis**: the three tests' results, the causes and the size of the differences.
+- `docs/phase1_diagnostics.md` 2026-12-27 (third entry) — **basis**: the trial of the first condition's program on made-up files.
+- `docs/phase1_diagnostics.md` 2026-12-26 (second entry) — **unmeasured** in its trials of test 3's marks: they supposed that a matching event has GCP's number of eggs, which is not so. What it says of check 2 and of GCP's pages stands.
+
+**Files the fix changes:**
+- `scripts/hpc/lockin/study1_era_check.pbs`
+- `scripts/study1_era_check.py`
+- `scripts/study1_failure_disclosed_release.py`
+- `scripts/study1_outcome.py`
+- `scripts/study1_phase1_run.py`
+- `scripts/study1_phase4_run.py`
+- `src/gcpsig/acquisition/failure_disclosed.py`
+- `src/gcpsig/controls/phase4_arms.py`
+- `src/gcpsig/supervised/main_set_outcome.py`
+- `src/gcpsig/supervised/phase3/driver.py`
+- `tests/acquisition/phase1_days.py`
+- `tests/acquisition/test_failure_disclosed.py`
+- `tests/acquisition/test_phase1_run_driver.py`
+- `tests/alternatives/test_battery_run_driver.py`
+- `tests/controls/runners/test_era_check_driver.py`
+- `tests/controls/test_phase4_arms.py`
+- `tests/controls/test_phase4_run_driver.py`
+- `tests/network/test_phase5_run.py`
+- `tests/supervised/phase3/test_phase1_hold.py`
+- `tests/supervised/test_main_set_outcome.py`
+- `tests/supervised/test_supplementaries_run.py`
+
+**In the same commit (R⁗):** `pre_registration.md` (§11, the Lock-in clause and Appendix A), `proposal_v2.tex` and its PDF, `docs/commitment_registry.yaml` and the third diagnostics entry above. `configs/registered.yaml` and `configs/calibration_lock_record.yaml` are removed, and K″ adds them again; `configs/era_freeze.json` is removed, and the freeze commit after K″ adds it again. The header records R⁗ in a commit of its own after it. Reading copies are refreshed and md5-checked.
+
+**Status:** post-registration. It is carried by R⁗ and filed on OSF with it, before the second program reads the whole main set and before any step of Phases 3 to 5. The protocol owner chose on 2026-12-27, after reading the diagnosis's results, that the study goes on with the failure disclosed. No reader other than its author has checked this text. The owner approved it on 2026-12-27.

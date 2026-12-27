@@ -2512,3 +2512,18 @@ Where a page gives several first values the closest to ours is used here, which 
 - **That the pipeline is wrong.** An independent program gives the same sums from the same files, and the pipeline gives GCP's third decimal on 94 of 181 events from 2010 on.
 - **That the pipeline is right in §11's sense.** Two of the three tests that were to show it are not met.
 - **Why two thirds of the events differ.** Data that GCP had and these files lack would do it, but nothing here shows it.
+
+---
+
+## 2026-12-27 (third entry) — the program that compares every value of the cleaned archive with the files, tried on made-up files; every event's windows are the same in both programs
+
+**Why.** Test 1 compared the values inside 445 events' windows. If the study goes on, Phases 3 to 5 read the whole main set. Before this was made a condition (amendment 2026-12-27, second entry), it was tried whether a right pipeline would meet it. Nothing real was read for it but GCP's registry page.
+
+- **The program** is `scripts/check2_diagnosis/whole_archive.py` on the branch `s1-check2-diagnosis`, at commit `38f3fc884b0d3df5a9ed9a0cdf7fc45e9e5777ec`. It reads each daily file with the second program's own code and takes out what GCP's error list covers and what lies outside 0 to 200. It then compares each egg and second with the archive. A day on the list of days not held must have no value in the archive. The program gives numbers of values only.
+- **On the made-up archive,** which the study's own cleaning made from 13 made-up files, all 9,561,062 values are equal and neither side holds one the other lacks. It takes about 1.7 core-seconds a day, so a few core-hours for the main set.
+- **With faults put in, each is reported on the right day:** one value changed by 1; three values taken out; a day listed as not held that has values; a day without a file that is not listed; a file with a broken row. With an empty error list, the 405,818 values the list covers show on the five days it touches.
+- **The error-list arm.** That arm adds 8 rows to GCP's list. None of them takes a value out of the made-up files that GCP's list leaves in, so a made-up exclusion of six hours was added to them. With the rows, all 9,539,873 values of the archive cleaned under them are equal. Without them, the 21,189 values they cover show, on the right day.
+- **The windows.** The two programs read the same windows for all 510 events the pipeline takes from GCP's registry page, not only the 445. Both use the study's list of window corrections.
+- **Its output was given to the code that ends the hold,** for the ten made-up files from 2000 on, cleaned under each arm's list: all 7,644,570 values are equal in each, and the first condition is met for both. This first showed a fault in the program: where the archive has no file for an early year, it wrote each later file's hash under another year's name, and the hold refused the comparison. It is corrected, with a test that fails without the correction, and the commit above has it. The main set's archive has a file for every year.
+
+**What this does not establish.** That the real files hold no form that the made-up ones lack. The second program stops on a row it does not know, and it has read only the event days.

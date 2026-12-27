@@ -10350,6 +10350,11 @@ commitments:
       - scripts/study1_supplementaries_run.py
       - scripts/study1_battery_run.py
     note: >
+      2026-12-27: THE HOLD ENDS ON OTHER CONDITIONS. Check 2 failed on 2026-12-26, and the hold now ends
+      on §11's three conditions with the failure disclosed (amendment 2026-12-27, second entry;
+      s1-check2-failure-disclosed-release). Every real step calls
+      failure_disclosed.require_disclosed_release where the notes below say require_reproduced, and a
+      verdict that names no cleaning is refused by the hold (exit 3).
       2026-12-06 (branch s1-archive-provenance, agent 18): EVERY RUN READS, AND RECORDS, THE
       CLEANINGS THE VERDICT NAMES. (1) The supplementaries' and the battery's real runs call
       read_released_cleaning on --processed in _admit, after the hold and before the Phase-3
@@ -13629,8 +13634,10 @@ commitments:
       - gcpsig.acquisition.phase1_run.contact_failures
       - gcpsig.acquisition.phase1_run.require_contact
       - gcpsig.acquisition.phase1_run.require_reproduced
+      - gcpsig.acquisition.failure_disclosed.require_disclosed_release
     exercised_by:
       - tests/acquisition/test_phase1_run.py
+      - tests/acquisition/test_failure_disclosed.py
     wired_into:
       - src/gcpsig/supervised/phase3/driver.py
       - scripts/study1_pseudorandom_control.py
@@ -13659,6 +13666,11 @@ commitments:
       Phase-3, Phase-4, Phase-5 and battery runs are held until a Phase-1 verdict reads "reproduced"
       (require_reproduced), which only a run on the main set gives. The daily files have been
       served again since 2026-11-07, so this order is what keeps them unread, not the outage.
+
+
+      UPDATE 2026-12-27: that verdict did not read "reproduced". The real runs of the paragraph above
+      now wait for §11's three conditions instead (require_disclosed_release,
+      s1-check2-failure-disclosed-release; amendment 2026-12-27, second entry).
 
   - id: s1-calibration-failure-record
     study: 1
@@ -15328,10 +15340,10 @@ commitments:
     wired_into: []
     note: >
       FILED with amendment 2026-12-27, before anything was built. The diagnosis's
-      programs are not the registered pipeline: they are committed on a branch of their own, named in
-      docs/phase1_diagnostics.md before any of them opens a daily file, and no file of the tree
-      registered at R‴ changes for them. So this entry stays absent here when the diagnosis has run,
-      and its note then says where the programs and the record are.
+      programs are not the registered pipeline, and no file of the tree registered at R‴ changes for
+      them, so this entry stays absent here. RUN on 2026-12-27: test 1 met, tests 2 and 3 not
+      (docs/phase1_diagnostics.md 2026-12-27, second entry, which gives the record's SHA-256). The
+      programs are on the branch s1-check2-diagnosis.
 
   - id: s1-check2-explained-release
     study: 1
@@ -15358,8 +15370,78 @@ commitments:
     exercised_by: []
     wired_into: []
     note: >
-      FILED with amendment 2026-12-27. Built when a fault
-      is fixed, or when the three tests are met with none found. The hold as built
+      FILED with amendment 2026-12-27. NOT TO BE BUILT unless a fault is found: two of the three tests
+      are not met, and s1-check2-failure-disclosed-release takes its place (amendment 2026-12-27,
+      second entry). The hold as built
       (s1-phase1-integrity-gate) derives check 2's pass from the figures stored beside it, and seven
       of the 16 lock-in verdicts import that module, so the code is a new module that the drivers
       call and not an edit of it.
+
+  - id: s1-check2-failure-disclosed-release
+    study: 1
+    source: >
+      docs/pre_registration.md §11 ("The diagnosis was run on 2026-12-27, and the study goes on with
+      the failure disclosed"), the Lock-in clause ("The code that ends the hold with the failure
+      disclosed") and Appendix A ("Phase-1 reproduction, going on after check 2's failure"), added by
+      docs/amendments.md 2026-12-27 (second entry)
+    statement: >
+      Tests 2 and 3 of check 2's diagnosis are not met, no fault is found, and the study goes on with
+      the failure disclosed. The hold on Phases 3 to 5 ends when three conditions are met: a second
+      program finds in the fetched files every value of the main set's cleaned archive, the same eggs
+      at the same seconds with the same values, on every day but those §4.1 leaves out, and the same
+      for the error-list arm's archive with that arm's exclusions; check 1 passes; and check 2 compares
+      the same 445 events and gives each the Z of the diagnosis's record to within 1e-6, whether or not
+      it passes its band. If one is not met the hold stays. Every report of the reproduction or of a
+      result of Phases 3 to 5, and its abstract, says that check 2 failed its band, gives both
+      composites and each period's part of the gap, and says that the three tests were written after
+      that failure and which were not met, that the cause is not known, and that the decision to go on
+      came after both failures and before any result. No result is set aside, strengthened or weakened
+      by us because of the failure. The code goes into a new registration commit that differs from
+      R-triple-prime outside docs/ by it, its calls and their tests alone, and reads no record but the
+      one whose SHA-256 the clause gives.
+    status: implemented
+    symbols:
+      - gcpsig.acquisition.failure_disclosed.require_disclosed_release
+      - gcpsig.acquisition.failure_disclosed.release_result
+      - gcpsig.acquisition.failure_disclosed.release_failures
+      - gcpsig.acquisition.failure_disclosed.comparison_failures
+      - gcpsig.acquisition.failure_disclosed.event_failures
+      - gcpsig.acquisition.failure_disclosed.statement
+      - gcpsig.acquisition.failure_disclosed.released_with_the_failure_disclosed
+      - gcpsig.supervised.phase3.driver.admit_archive_run
+      - gcpsig.supervised.main_set_outcome.disclosure_failures
+      - gcpsig.supervised.main_set_outcome.outcome_2_as_disclosed
+    exercised_by:
+      - tests/acquisition/test_failure_disclosed.py
+      - tests/acquisition/test_phase1_run_driver.py
+      - tests/supervised/phase3/test_phase1_hold.py
+      - tests/controls/test_phase4_run_driver.py
+      - tests/controls/test_phase4_arms.py
+      - tests/controls/runners/test_era_check_driver.py
+      - tests/network/test_phase5_run.py
+      - tests/supervised/test_main_set_outcome.py
+    wired_into:
+      - src/gcpsig/supervised/phase3/driver.py
+      - src/gcpsig/controls/phase4_arms.py
+      - src/gcpsig/supervised/main_set_outcome.py
+      - scripts/study1_failure_disclosed_release.py
+      - scripts/study1_era_check.py
+      - scripts/study1_phase1_run.py
+      - scripts/study1_phase4_run.py
+    note: >
+      BUILT 2026-12-27, NOT RUN. It takes the place of s1-check2-explained-release, whose three tests
+      no longer decide. scripts/study1_failure_disclosed_release.py holds the evidence to the three
+      conditions and writes phase1_failure_disclosed_release.json once, beside the Phase-1 verdict.
+      require_disclosed_release is the hold: it judges the verdict and that file again, and a verdict
+      that reads reproduced releases nothing without it. Phases 3 and 5, the battery and the
+      supplementaries reach it through supervised.phase3.driver.admit_archive_run, §8's Phase-4 arms
+      and the outcome report call it, §7.8-D2's era check waits for it at its run step, which
+      computes Test A on the real archive after check 2 (the registered hold did not name it), and
+      Phase 4's fit and the day-of-year step, whose modules lock-in verdicts rest on and which are
+      not edited, are run by their drivers inside released_with_the_failure_disclosed. A test fails
+      if any other code calls the registered hold. Each run's record carries what §11 has every
+      report say, and the outcome report gives it first, refuses a run that says anything else, and
+      words Outcome 2 as §7.4 does. The report's own abstract, in the write-up, is still to be
+      written; the report gives its sentence. The second program's comparison is
+      scripts/check2_diagnosis/whole_archive.py on the branch s1-check2-diagnosis
+      (docs/phase1_diagnostics.md 2026-12-27, third entry), and has not opened a real daily file.
