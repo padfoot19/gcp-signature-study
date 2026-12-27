@@ -1,0 +1,19 @@
+#!/bin/bash
+#PBS -N s1_whole_archive
+#PBS -l select=1:ncpus=24:mem=96gb
+#PBS -l walltime=00:45:00
+#PBS -j oe
+# Condition 1 of going on with check 2's failure disclosed (§11, amendment 2026-12-27, second entry): every value of the main set's two cleaned archives against the daily files.
+#   qsub -q auto -P <project> -v CODE=<this folder at its commit>,COMMIT=<that commit>,RAW=<files as fetched>,ARCHIVE=<check 2's archive>,EL_ARCHIVE=<the error-list arm's>,STUDY=<the study's clone>,PY=<its python>,OUT=<new folder> whole_archive.pbs
+# It opens every daily file of the main set, so it runs only once that amendment is filed on OSF and docs/phase1_diagnostics.md names COMMIT.
+set -euo pipefail
+: "${CODE:?}" "${COMMIT:?}" "${RAW:?}" "${ARCHIVE:?}" "${EL_ARCHIVE:?}" "${STUDY:?}" "${PY:?}" "${OUT:?}"
+[[ "$COMMIT" =~ ^[0-9a-f]{40}$ ]]
+export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 PYTHONDONTWRITEBYTECODE=1
+cd "$CODE"
+sha256sum -c SHA256SUMS --quiet
+mkdir "$OUT"
+each=(--raw "$RAW" --error-list "$STUDY/configs/rotten_eggs_source.txt" --not-held "$STUDY/docs/archive_days_not_held.csv" --commit "$COMMIT" --processes 24)
+time "$PY" whole_archive.py --arm primary --archive "$ARCHIVE" "${each[@]}" --out "$OUT/primary.json"
+time "$PY" whole_archive.py --arm error_list --archive "$EL_ARCHIVE" --more "$STUDY/configs/rotten_eggs_prose_arm.json" "${each[@]}" --out "$OUT/error_list.json"
+sha256sum "$OUT"/*.json

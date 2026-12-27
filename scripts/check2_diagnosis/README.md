@@ -13,6 +13,8 @@ The programs §11 calls for since amendment 2026-12-27. They are not the registe
 | `decide.py` | matches, chance, causes, the three tests, the record |
 | `test_diagnosis.py`, `break_diagnosis.py`, `try_all.sh` | the tests on made-up files and events, 29 deliberate breaks, and the whole chain from the command line |
 
+`whole_archive.py` is no part of the diagnosis. It is the comparison that §11's first condition for going on asks for (amendment 2026-12-27, second entry): every value of the main set's two cleaned archives against the daily files, by the second program's own reading. `test_whole_archive.py` tests it on made-up files, and `whole_archive.pbs` runs it on both archives, once that amendment is filed.
+
 Order: `read_files.pbs` on the cluster; `tables.py`; `form.py` for the first event of each year that does not match as registered, and for all 445 if any row differs; `decide.py`; cause 4's readers for the events left, then `read_files.pbs` and `decide.py` again with what they return.
 
 The author's tests read the made-up files beside the author's own folder (`~/gcpsig-work/s1_second_program/stage2/given`) and run from there; the three files here are byte-equal copies.
