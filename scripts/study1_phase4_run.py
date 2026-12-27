@@ -27,7 +27,8 @@ Steps
   (``--pseudorandom-clone``) read the main set and the pinned main-set calendar, and are refused
   before the fit otherwise; a real run refuses an archive labelled a clone, and the clone's run
   refuses one that is not the main-set clone's; a real run is held until it is given a Phase-1
-  verdict that reads reproduced at this commit on an archive covering the main set
+  verdict at this commit on an archive covering the main set, with the release beside it on §11's
+  three conditions (:mod:`gcpsig.acquisition.failure_disclosed`; amendment 2026-12-27, second entry)
   (``--phase1-verdict``, the Phase-1 hold), and reads only Phase 1's primary cleaning of the whole
   span at this commit, by its clean record (``scripts/study1_phase1_run.py clean --span archive``),
   and that record the one the Phase-1 verdict names by sha256 (``clean_record_sha256``) — then fit the scorer on the 10% holdout and write the fit and its record. ``--synthetic-stand-in`` makes a dry run on a synthetic archive, any span
@@ -92,6 +93,7 @@ from collections.abc import Sequence
 from datetime import date, datetime, timezone
 from pathlib import Path
 
+from gcpsig.acquisition.failure_disclosed import released_with_the_failure_disclosed
 from gcpsig.acquisition.phase1_run import Phase1HoldError
 from gcpsig.anomaly import scan as scan_module
 from gcpsig.anomaly.enrichment import STRUCTURE_Q_BAND
@@ -182,7 +184,7 @@ def cmd_fit(args: argparse.Namespace) -> int:
     events, rejected = load_run_calendar(Path(args.calendar), synthetic_stand_in=stand_in)
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
-    with fit_on_many_cores(args.workers) as pools:
+    with released_with_the_failure_disclosed(), fit_on_many_cores(args.workers) as pools:
         doc = fit_run(
             Path(args.archive),
             out,
@@ -343,7 +345,7 @@ def _parser() -> argparse.ArgumentParser:
     f.add_argument(
         "--phase1-verdict",
         default=None,
-        help="a real run's: the Phase-1 verdict file, which must read reproduced at this commit",
+        help="a real run's: the Phase-1 verdict file at this commit, its release beside it",
     )
     f.add_argument("--first", default=MAIN_SET[0].isoformat())
     f.add_argument("--last", default=MAIN_SET[1].isoformat())

@@ -23,6 +23,7 @@ from __future__ import annotations
 import gzip
 import hashlib
 import json
+import math
 import tempfile
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
@@ -33,7 +34,7 @@ from typing import Any
 import numpy as np
 import pytest
 
-from gcpsig.acquisition import phase1_run
+from gcpsig.acquisition import failure_disclosed, phase1_run
 from gcpsig.acquisition._gcp_format import ARCHIVE_END, ARCHIVE_START
 from gcpsig.acquisition.download import FAILURE_REQUEST, DayFailure, DownloadReport
 from gcpsig.acquisition.phase1_run import LockState
@@ -172,14 +173,19 @@ DAYS_NOT_HELD_CITATION: dict[str, Any] = {
 }
 
 
+#: A cleaning's record no archive here has: what a verdict names where a test gives no other, since
+#: Phase 1's ``reproduce`` always names both arms' and the hold reads both.
+SOME_CLEANING = hashlib.sha256(b"a cleaning's record").hexdigest()
+
+
 def phase1_envelope(
     git_commit: str,
     *,
     reproduced: bool = True,
     first_day: date = ARCHIVE_START,
     last_day: date = ARCHIVE_END,
-    clean_record_sha256: str | None = None,
-    error_list_clean_record_sha256: str | None = None,
+    clean_record_sha256: str | None = SOME_CLEANING,
+    error_list_clean_record_sha256: str | None = SOME_CLEANING,
 ) -> dict[str, Any]:
     """A Phase-1 verdict envelope in :func:`~gcpsig.acquisition.phase1_run.reproduce`'s form.
 
@@ -191,12 +197,17 @@ def phase1_envelope(
     same-event rule finds nothing, and check 2 read the record of the days not held its inputs
     cite (amendment 2026-12-08, first, third and fifth entries). The
     pins are read from :mod:`gcpsig.acquisition.phase1_run` at call time, so a test that moves them
-    gets a verdict on its own. ``clean_record_sha256``, where given, names the cleaning the checks
-    read, by its record's sha256, as ``reproduce`` names it; the hold does not read it, and a real
-    run's reading of its archive does (:func:`gcpsig.acquisition.phase1_run.read_released_cleaning`).
-    ``error_list_clean_record_sha256``, where given, names §8's error-list arm's cleaning the same
-    way, under the key ``reproduce`` writes it (``RELEASED_CLEANING_KEYS``).
+    gets a verdict on its own. ``clean_record_sha256`` names the cleaning the checks read, by its
+    record's sha256, as ``reproduce`` names it: the hold holds the release to it, and a real run's
+    reading of its archive is held to it too
+    (:func:`gcpsig.acquisition.phase1_run.read_released_cleaning`).
+    ``error_list_clean_record_sha256`` names §8's error-list arm's cleaning the same way, under the
+    key ``reproduce`` writes it (``RELEASED_CLEANING_KEYS``). ``None`` leaves the name out.
+
+    Each compared event's two Z are the composites over √2, so that the two events' sum over √2 is
+    the composite, as ΣZ/√n is.
     """
+    composite = 1.0 if reproduced else 1.0 + 6 * PIPELINE_BAND
     pin = load_published_correspondence(phase1_run.CORRESPONDENCE_PATH).snapshot_sha256
     names = {"primary": clean_record_sha256, "error_list": error_list_clean_record_sha256}
     named = {
@@ -241,10 +252,17 @@ def phase1_envelope(
                     "passed": reproduced,
                     "composition": "stouffer",
                     "band": PIPELINE_BAND,
-                    "pipeline_composite": 1.0 if reproduced else 1.0 + 6 * PIPELINE_BAND,
+                    "pipeline_composite": composite,
                     "published_composite": 1.0,
                     "within_band": reproduced,
-                    "compared": [{"event_id": 1}, {"event_id": 2}],
+                    "compared": [
+                        {
+                            "event_id": event,
+                            "pipeline_z": composite / math.sqrt(2),
+                            "published_z": 1.0 / math.sqrt(2),
+                        }
+                        for event in (1, 2)
+                    ],
                     "left_out": [],
                     # Two events compared and none left out for want of a statistic: two the
                     # first two reasons leave, and ⌈95% of 2⌉ = 2 (amendment 2026-12-08, third).
@@ -283,9 +301,85 @@ def phase1_envelope(
 
 
 def write_phase1_verdict(path: Path, git_commit: str, **changes: Any) -> Path:
-    """Write :func:`phase1_envelope` to ``path``, as the Phase-1 driver writes its verdict."""
+    """Write :func:`phase1_envelope` to ``path``, as the Phase-1 driver writes its verdict, and the
+    release beside it (:func:`write_release`), so that it releases a real run unless ``changes``
+    break it."""
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(phase1_envelope(git_commit, **changes), indent=2) + "\n")
+    write_release(path)
+    return path
+
+
+def break_release(verdict: Path, how: str) -> None:
+    """Break the release beside ``verdict`` in one way, the verdict unchanged: ``no_release``,
+    ``another_verdicts`` or ``a_moved_z``, which breaks §11's third condition."""
+    path = failure_disclosed.release_beside(verdict)
+    release = json.loads(path.read_text(encoding="utf-8"))
+    if how == "no_release":
+        path.unlink()
+        return
+    if how == "another_verdicts":
+        release["result"]["phase1_verdict_sha256"] = hashlib.sha256(b"another").hexdigest()
+    else:
+        assert how == "a_moved_z", how
+        release["result"]["events"]["2"]["z"] += 2e-6
+    path.write_text(json.dumps(release, indent=2) + "\n")
+
+
+#: The ways :func:`break_release` breaks a release.
+BROKEN_RELEASES = ("no_release", "another_verdicts", "a_moved_z")
+#: The main set's days, 2000-01-01 to 2015-12-31, and those of §4.1's record of the days not held,
+#: counted by hand: 5,844 days, 30 of the record's 34 on or after 2000-01-01.
+MAIN_SET_DAYS, MAIN_SET_DAYS_LEFT_OUT = 5844, 30
+
+
+def write_release(
+    verdict: Path, *, days: int = MAIN_SET_DAYS, left_out: int = MAIN_SET_DAYS_LEFT_OUT
+) -> Path:
+    """Write the release that ends the hold on ``verdict`` as it stands on disk (§11, amendment
+    2026-12-27, second entry); return its path.
+
+    In the form ``scripts/study1_failure_disclosed_release.py`` writes it: at the verdict's commit,
+    on its bytes, the diagnosis's record named by its real sha256, each arm's comparison of the
+    cleaning the verdict names with every value found, the events' Z the verdict's own, tests 2 and
+    3 not met. Written again after a test edits a verdict that is still to release. ``days`` and
+    ``left_out`` are the main set's, given where a test moves it.
+    """
+    doc = json.loads(verdict.read_text(encoding="utf-8"))
+    inputs, pipeline = doc["result"]["inputs"], doc["result"]["reproduction"]["pipeline"]
+    events = {
+        str(row["event_id"]): {"z": row["pipeline_z"], "period": "2000-2005"}
+        for row in pipeline["compared"]
+    }
+    tests = {"1": True, "2": False, "3": False}
+    release = {
+        "schema_version": "1",
+        "control_id": failure_disclosed.CONTROL_ID,
+        "timestamp": "2026-12-27T00:00:00+00:00",
+        "git_commit": doc["git_commit"],
+        "notes": "",
+        "result": {
+            "phase1_verdict_sha256": hashlib.sha256(verdict.read_bytes()).hexdigest(),
+            "archives": {
+                arm: {
+                    "comparison_sha256": hashlib.sha256(arm.encode()).hexdigest(),
+                    "program_commit": "b" * 40,
+                    "clean_record_sha256": inputs.get(phase1_run.RELEASED_CLEANING_KEYS[arm]),
+                    "days_compared": days - left_out,
+                    "days_left_out": left_out,
+                    "values": 10,
+                    "values_equal": 10,
+                }
+                for arm in ("primary", "error_list")
+            },
+            "diagnosis_record_sha256": failure_disclosed.DIAGNOSIS_RECORD_SHA256,
+            "events": events,
+            "tests_met": tests,
+            "failure_disclosed": failure_disclosed.statement(doc, events, tests),
+        },
+    }
+    path = failure_disclosed.release_beside(verdict)
+    path.write_text(json.dumps(release, indent=2) + "\n")
     return path
 
 

@@ -1146,9 +1146,8 @@ class TestTheArchiveIsTheCleaningTheVerdictNames:
     def _verdict(self, tmp_path: Path, named: str | None) -> Path:
         from tests.acquisition.phase1_days import write_phase1_verdict
 
-        extra = {} if named is None else {"clean_record_sha256": named}
         return write_phase1_verdict(
-            tmp_path / "p1" / "phase1_reproduction.json", self.COMMIT, **extra
+            tmp_path / "p1" / "phase1_reproduction.json", self.COMMIT, clean_record_sha256=named
         )
 
     def test_the_cleaning_the_verdict_names_reaches_the_read(
@@ -1183,7 +1182,9 @@ class TestTheArchiveIsTheCleaningTheVerdictNames:
             (archive / "2000.parquet").write_bytes(b"a year cleaned again")
         verdict = self._verdict(tmp_path, named)
         stopped = self._run(tmp_path, monkeypatch, "--real", "--phase1-verdict", str(verdict))
-        assert stopped is not None and isinstance(stopped.code, str)
+        assert stopped is not None
+        # A verdict that names no cleaning is the hold's to refuse (3): its release names both.
+        assert stopped.code == 3 if broken == "names_none" else isinstance(stopped.code, str)
         assert not (tmp_path / "out").exists()
 
     @pytest.mark.parametrize(
@@ -1251,12 +1252,11 @@ class TestTheArchiveIsTheCleaningTheVerdictNames:
     def _named_both(self, tmp_path: Path, primary: str, error_list: str | None) -> Path:
         from tests.acquisition.phase1_days import write_phase1_verdict
 
-        extra = {} if error_list is None else {"error_list_clean_record_sha256": error_list}
         return write_phase1_verdict(
             tmp_path / "p1" / "phase1_reproduction.json",
             self.COMMIT,
             clean_record_sha256=primary,
-            **extra,
+            error_list_clean_record_sha256=error_list,
         )
 
     def test_the_error_list_cleaning_the_verdict_names_reaches_the_read(
@@ -1318,7 +1318,8 @@ class TestTheArchiveIsTheCleaningTheVerdictNames:
             "--error-list",
             str(el),
         )
-        assert stopped is not None and isinstance(stopped.code, str)
+        assert stopped is not None
+        assert stopped.code == 3 if broken == "names_none" else isinstance(stopped.code, str)
         assert not (tmp_path / "out").exists()
 
     def test_a_dry_run_reads_no_record_of_the_error_list_archive(

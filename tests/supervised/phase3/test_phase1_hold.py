@@ -1,10 +1,11 @@
 """The Phase-1 hold in Phase 3's real run: the driver's ``prepare`` and ``record``, and the job file.
 
 ``proposal_v2.tex``, Phase 1: "On failure: a Phase 1 hold". A real Phase-3 run is refused, before it
-reads any archive file, unless its Phase-1 verdict reads reproduced, was written at the run's own
-commit, and covers the main set (:func:`gcpsig.supervised.phase3.driver.admit_archive_run`, on
-:func:`gcpsig.acquisition.phase1_run.require_reproduced`). A dry run on a synthetic archive takes
-none.
+reads any archive file, unless its Phase-1 verdict was written at the run's own commit and covers the
+main set, and the release beside it meets §11's three conditions for going on with check 2's failure
+disclosed (:func:`gcpsig.supervised.phase3.driver.admit_archive_run`, on
+:func:`gcpsig.acquisition.failure_disclosed.require_disclosed_release`; amendment 2026-12-27, second
+entry). Whether check 2 passes decides nothing. A dry run on a synthetic archive takes none.
 
 Every step is driven through ``scripts/study1_phase3_run.py``'s ``main``, its commit check
 (``start_state``) substituted. A guard is shown to fire by **where** the step stopped
@@ -13,8 +14,9 @@ Every step is driven through ``scripts/study1_phase3_run.py``'s ``main``, its co
 an exit before it, and every refusal has a mirror that reaches it. The hold's refusal exits 3 and
 the driver's other refusals 1, so the two kinds are told apart by status, not by wording.
 
-Oracles: the hold's four conditions as the protocol gives them (the verdicts are written by
-:func:`tests.acquisition.phase1_days.write_phase1_verdict`, each failing one condition), the verdict
+Oracles: the hold's conditions as the protocol gives them (the verdicts and their releases are written
+by :func:`tests.acquisition.phase1_days.write_phase1_verdict`, each failing one condition; the
+release's own conditions one by one are ``tests/acquisition/test_failure_disclosed.py``'s), the verdict
 file hashed here for the record, and, for the job file, the arguments a stand-in interpreter
 records.
 
@@ -46,7 +48,9 @@ from gcpsig.controls.era_freeze import EraDecision
 from gcpsig.supervised.phase3.driver import admit_archive_run
 from tests._system_path import SYSTEM_PATH
 from tests.acquisition.phase1_days import (
+    BROKEN_RELEASES,
     HEAD,
+    break_release,
     write_error_list_cleaning,
     write_phase1_verdict,
     write_primary_cleaning,
@@ -146,20 +150,27 @@ STEPS = ("prepare", "record")
 
 class TestTheRealRunIsHeld:
     @pytest.mark.parametrize("step", STEPS)
-    def test_a_reproduced_verdict_releases_the_run(self, setup: Run, step: str) -> None:
+    @pytest.mark.parametrize("reproduced", [True, False], ids=["check_2_passes", "check_2_fails"])
+    def test_a_verdict_with_its_release_releases_the_run(
+        self, setup: Run, step: str, reproduced: bool
+    ) -> None:
+        """§11: the hold ends on the three conditions, "whether or not it passes its band"."""
+        named = hashlib.sha256((setup.tmp / "processed" / CLEAN_RECORD).read_bytes()).hexdigest()
+        write_phase1_verdict(setup.verdict, HEAD, reproduced=reproduced, clean_record_sha256=named)
         with pytest.raises(_ReachedError):
             drv.main(setup.argv(step))
 
     @pytest.mark.parametrize("step", STEPS)
     @pytest.mark.parametrize(
-        "verdict", ["none", "absent", "not_reproduced", "another_commit", "a_dry_runs_span"]
+        "verdict", ["none", "absent", "another_commit", "a_dry_runs_span", *BROKEN_RELEASES]
     )
     def test_a_verdict_that_does_not_release_is_refused_before_the_archive(
         self, setup: Run, tmp_path: Path, step: str, verdict: str
     ) -> None:
         where = tmp_path / "held" / "phase1_reproduction.json"
-        if verdict == "not_reproduced":
-            write_phase1_verdict(where, HEAD, reproduced=False)
+        if verdict in BROKEN_RELEASES:
+            write_phase1_verdict(where, HEAD)
+            break_release(where, verdict)
         elif verdict == "another_commit":
             write_phase1_verdict(where, "d" * 40)
         elif verdict == "a_dry_runs_span":
@@ -213,13 +224,16 @@ class TestTheArchiveIsTheCleaningTheVerdictNames:
                 tmp_path / "other" / "phase1_reproduction.json", HEAD, clean_record_sha256=other
             )
         elif broken == "names_none":
-            verdict = write_phase1_verdict(tmp_path / "none" / "phase1_reproduction.json", HEAD)
+            # The hold itself refuses it: the release is on the cleaning the verdict names.
+            verdict = write_phase1_verdict(
+                tmp_path / "none" / "phase1_reproduction.json", HEAD, clean_record_sha256=None
+            )
         elif broken == "no_record":
             record.unlink()
         else:
             (archive / "2000.parquet").write_bytes(b"a year cleaned again")
         argv = [*setup.argv(step, verdict=False), "--phase1-verdict", str(verdict)]
-        assert _exit_code(argv) == 1
+        assert _exit_code(argv) == (HOLD_REFUSED if broken == "names_none" else 1)
 
     @pytest.mark.parametrize("step", STEPS)
     def test_the_record_read_is_the_archive_s_own(self, setup: Run, step: str) -> None:
@@ -312,9 +326,13 @@ class TestTheErrorListArchiveIsTheCleaningTheVerdictNames:
                 error_list_clean_record_sha256=hashlib.sha256(b"another record").hexdigest(),
             )
         elif broken == "names_none":
-            # A verdict written before 2026-12-06: it names the primary's cleaning alone.
+            # A verdict written before 2026-12-06: it names the primary's cleaning alone. The hold
+            # itself refuses it, since the release is on both.
             verdict = write_phase1_verdict(
-                tmp_path / "none" / "phase1_reproduction.json", HEAD, clean_record_sha256=primary
+                tmp_path / "none" / "phase1_reproduction.json",
+                HEAD,
+                clean_record_sha256=primary,
+                error_list_clean_record_sha256=None,
             )
         elif broken == "no_record":
             (el / CLEAN_RECORD).unlink()
@@ -334,7 +352,8 @@ class TestTheErrorListArchiveIsTheCleaningTheVerdictNames:
                 error_list_clean_record_sha256=write_error_list_cleaning(el, "d" * 40),
             )
         before = sorted(p.relative_to(tmp_path) for p in tmp_path.rglob("*"))
-        assert _exit_code(with_el.argv(step, verdict=verdict, el=el)) == 1
+        code = _exit_code(with_el.argv(step, verdict=verdict, el=el))
+        assert code == (HOLD_REFUSED if broken == "names_none" else 1)
         assert sorted(p.relative_to(tmp_path) for p in tmp_path.rglob("*")) == before
 
     @pytest.mark.parametrize("step", STEPS)
@@ -384,6 +403,7 @@ class TestTheLibrary:
         path = write_phase1_verdict(tmp_path / "v.json", HEAD)
         seen = admit_archive_run(path, synthetic_stand_in=False, git_head=HEAD)
         assert seen is not None and seen["sha256"] == hashlib.sha256(path.read_bytes()).hexdigest()
+        assert seen["failure_disclosed"]["says"]
 
     def test_a_real_run_naming_no_commit_is_refused(self, tmp_path: Path) -> None:
         path = write_phase1_verdict(tmp_path / "v.json", HEAD)

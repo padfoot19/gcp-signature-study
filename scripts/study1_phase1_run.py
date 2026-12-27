@@ -26,7 +26,8 @@ The order (the Lock-in clause), refused by machine before a step reads a byte:
 - §11's reproduction (``reproduce``) runs after K, on the whole span's cleaning, which waits for
   the clone (amendment 2026-11-29, eighth entry; its failure holds the real-archive Phases 3–5).
 - §6.6's day-of-year diagnostic (``day-of-year``) runs after K and after the reproduction, held as
-  the real runs of Phases 3–5 are (the Phase-1 hold), on the cleaning the verdict names.
+  the real runs of Phases 3–5 are (the Phase-1 hold, which ends on §11's three conditions:
+  :mod:`gcpsig.acquisition.failure_disclosed`), on the cleaning the verdict names.
 
 A refusal by the order, or by the hold, exits 3; any other refusal exits 1.
 
@@ -97,6 +98,7 @@ from pathlib import Path
 from typing import Any
 
 from gcpsig.acquisition.download import DEFAULT_RATE_LIMIT_BPS
+from gcpsig.acquisition.failure_disclosed import released_with_the_failure_disclosed
 from gcpsig.acquisition.phase1_run import (
     CHECK_PUBLISHED_FILE,
     CLEAN_ARMS,
@@ -249,7 +251,7 @@ def cmd_day_of_year(args: argparse.Namespace) -> int:
     """Run §6.6's day-of-year diagnostic on the released whole-span cleaning; write its record."""
     commit, state = _start()
     out = Path(args.out)
-    with phase1_on_many_cores(args.workers) as pools:
+    with released_with_the_failure_disclosed(), phase1_on_many_cores(args.workers) as pools:
         result = day_of_year_diagnostic(
             Path(args.archive),
             out,

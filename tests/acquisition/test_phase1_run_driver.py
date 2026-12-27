@@ -46,7 +46,7 @@ import pytest
 import requests
 import requests_mock as rm_module
 
-from gcpsig.acquisition import phase1_run, reproduction
+from gcpsig.acquisition import failure_disclosed, phase1_run, reproduction
 from gcpsig.acquisition.clean import clean_archive
 from gcpsig.acquisition.day_of_year import (
     archive_day_statistics,
@@ -84,13 +84,16 @@ from tests._system_path import SYSTEM_PATH
 from tests.acquisition.phase1_days import (
     AFTER_K,
     AFTER_R,
+    BROKEN_RELEASES,
     DRAFT,
     EGGS,
     HEAD,
     FakeServer,
     ReachedError,
+    break_release,
     day_bytes,
     write_phase1_verdict,
+    write_release,
 )
 from tests.acquisition.test_phase1_run import _record_r, _Repo
 from tests.controls.gcp_days import write_gcp_day
@@ -2136,7 +2139,10 @@ class Released:
             "clean_record_sha256": _sha(self.archive / CLEAN_RECORD),
             "error_list_clean_record_sha256": _sha(self.error_list / CLEAN_RECORD),
         }
-        return write_phase1_verdict(self.tmp / name / VERDICT_FILE, HEAD, **{**given, **changes})
+        path = write_phase1_verdict(self.tmp / name / VERDICT_FILE, HEAD, **{**given, **changes})
+        # The main set here is eight days, one of them listed as not held.
+        write_release(path, days=8, left_out=1)
+        return path
 
 
 def _sha(path: Path) -> str:
@@ -2154,8 +2160,9 @@ def _registered(directory: Path, unit: float) -> Path:
 @pytest.fixture
 def released(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, server: FakeServer) -> Released:
     """The whole span fetched and cleaned after K under each arm's list, as the Phase-1 job cleans
-    it, with the main set moved onto :data:`DOY_MAIN`; a Phase-1 verdict that reproduces at this
-    commit, covers the main set, and names both cleanings, as ``reproduce`` names them; K's file."""
+    it, with the main set moved onto :data:`DOY_MAIN`; a Phase-1 verdict at this commit that covers
+    the main set and names both cleanings, as ``reproduce`` names them, with the release beside it;
+    K's file."""
     monkeypatch.setitem(phase1_run.SPANS, "main", DOY_MAIN)
     monkeypatch.setitem(phase1_run.SPANS, "archive", (TUNING[0], DOY_MAIN[1]))
     # §4.1's record lists the gap, as an amendment would once it stayed absent.
@@ -2175,6 +2182,7 @@ def released(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, server: FakeServer
         argv = ["clean", "--raw", str(raw), "--out", str(out), "--span", "archive"]
         assert run(*argv, "--clone-archive", str(clone), "--arm", arm) == 0
     monkeypatch.setattr(phase1_run, "MAIN_SET", DOY_MAIN)
+    monkeypatch.setattr(failure_disclosed, "MAIN_SET", DOY_MAIN)
     given = Released(
         archive, error_list, tmp_path, _registered(tmp_path / "k", UNIT), tmp_path / "doy", tmp_path
     )
@@ -2310,18 +2318,26 @@ class TestTheDayOfYearDiagnostic:
 
     @pytest.mark.parametrize(
         "verdict",
-        ["not_reproduced", "another_commit", "short_of_the_main_set", "no_file", "not_a_verdict"],
+        [
+            *BROKEN_RELEASES,
+            "another_commit",
+            "short_of_the_main_set",
+            "no_file",
+            "not_a_verdict",
+        ],
     )
     def test_the_phase1_hold_releases_it(
         self, monkeypatch: pytest.MonkeyPatch, released: Released, verdict: str
     ) -> None:
-        """Held as the real Phases 3-5 are (:func:`gcpsig.acquisition.phase1_run.
-        require_reproduced`): a verdict that does not reproduce, was written at another commit, or
-        does not cover the main set exits 3, as does a path with no verdict. The mirror,
+        """Held as the real Phases 3-5 are (:func:`gcpsig.acquisition.failure_disclosed.
+        require_disclosed_release`, which the driver stands in for the registered hold): a verdict
+        with no release that holds on it, written at another commit, or that does not cover the main
+        set exits 3, as does a path with no verdict. The mirror,
         :meth:`test_the_hold_s_mirror_reaches_the_archive`."""
         _stub(monkeypatch, "archive_day_statistics")
-        if verdict == "not_reproduced":
-            path = released.verdict_with("v", reproduced=False)
+        if verdict in BROKEN_RELEASES:
+            path = released.verdict_with("v")
+            break_release(path, verdict)
         elif verdict == "another_commit":
             path = write_phase1_verdict(
                 released.tmp / "v" / VERDICT_FILE,
@@ -2343,9 +2359,12 @@ class TestTheDayOfYearDiagnostic:
     def test_the_hold_s_mirror_reaches_the_archive(
         self, monkeypatch: pytest.MonkeyPatch, released: Released
     ) -> None:
+        """Whether check 2 passes decides nothing (§11)."""
         _stub(monkeypatch, "archive_day_statistics")
-        with pytest.raises(ReachedError):
-            run(*released.argv())
+        for name, reproduced in (("passes", True), ("fails", False)):
+            path = released.verdict_with(name, reproduced=reproduced)
+            with pytest.raises(ReachedError):
+                run(*released.argv(verdict=path))
 
     @pytest.mark.parametrize(
         "broken", ["the_arms_cleaning", "a_cleaning_the_verdict_does_not_name", "parquet_rewritten"]

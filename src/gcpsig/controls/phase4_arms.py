@@ -68,7 +68,7 @@ Steps
 1. :func:`fit_arm` — refusals before any archive is read: an arm that is not §8's; a primary run
    that is not this run's (a real run, fitted at this commit, on the main set and the registered
    calendar the events are, and composed: its verdict reads at this commit); the real run's gates, as the primary's fit applies them (the Phase-1
-   hold, :func:`gcpsig.acquisition.phase1_run.require_reproduced`, on the verdict that released the
+   hold, :func:`~gcpsig.acquisition.failure_disclosed.require_disclosed_release`, on the verdict that released the
    primary; the main-set clone built first, :func:`~gcpsig.controls.phase4_run.read_clone_label`, the
    clone the primary waited for); an archive that is not the arm's (the out-of-bound arm reads the
    primary's archive; the error-list arm reads Phase 1's error-list cleaning, at this commit, and
@@ -134,7 +134,8 @@ from typing import Any, Final
 
 import pandas as pd
 
-from gcpsig.acquisition.phase1_run import read_released_cleaning, require_reproduced
+from gcpsig.acquisition.failure_disclosed import require_disclosed_release
+from gcpsig.acquisition.phase1_run import read_released_cleaning
 from gcpsig.anomaly import scan as scan_module
 from gcpsig.anomaly._holdout_cache import cache_key, cache_path, read_cache
 from gcpsig.anomaly.enrichment import (
@@ -588,7 +589,7 @@ def fit_arm(
        ``git_head``, on the events given, which are the main set's registered calendar
        (:func:`~gcpsig.controls.runners.phase4_anomaly_scan.check_phase4_inputs`);
     3. the Phase-1 hold: ``phase1_verdict`` releases a real run at ``git_head``
-       (:func:`gcpsig.acquisition.phase1_run.require_reproduced`), and is the verdict that released
+       (:func:`gcpsig.acquisition.failure_disclosed.require_disclosed_release`), and is the verdict that released
        the primary, by sha256;
     4. the primary run is composed: its verdict reads by its own reader, at ``git_head``, on its
        archive (:func:`_primary_verdict_seen`), so a refusal under §8 can be recorded beside it
@@ -654,7 +655,7 @@ def fit_arm(
         rejected_events=rejected_events,
         synthetic_stand_in=False,
     )
-    phase1_seen = require_reproduced(phase1_verdict, git_head=git_head)
+    phase1_seen = require_disclosed_release(phase1_verdict, git_head=git_head)
     if phase1_seen["sha256"] != _seen_sha(primary_doc, "phase1_verdict_seen", "sha256"):
         raise ValueError(
             f"the Phase-1 verdict {phase1_seen['sha256']} is not the one that released the primary "

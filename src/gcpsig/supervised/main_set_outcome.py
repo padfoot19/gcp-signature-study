@@ -66,9 +66,11 @@ Every input is read as a real run's on the main set, at one commit, tied to R:
   and its sha256 is held to the one given here in the same way (2026-12-06);
 - **tied to R**: every input's import manifest is clean and names R's blob for every module it
   imported (:func:`import_tie_failures`), as the lock-in gate ties a calibration verdict;
-- **Phase 1 reproduced** (the Phase-1 hold, amendment 2026-11-29, eighth entry):
-  :func:`gcpsig.acquisition.phase1_run.phase1_hold_failures` at the runs' commit, refused as a
-  :class:`~gcpsig.acquisition.phase1_run.Phase1HoldError`;
+- **the Phase-1 hold has ended** with check 2's failure disclosed (§11, amendment 2026-12-27, second
+  entry): :func:`gcpsig.acquisition.failure_disclosed.require_disclosed_release` at the runs'
+  commit, on the Phase-1 verdict given and the release beside it, refused as a
+  :class:`~gcpsig.acquisition.phase1_run.Phase1HoldError`; and every released run says of the
+  failure what that release says (:func:`disclosure_failures`);
 - **the era decision** every real run that makes or rebuilds a §4.5 match was released on
   (``era_check``; §10, amendment 2026-12-06, fourth entry): Phase 3's, Phase 5's, the
   supplementaries' and the battery's records each name one, in the form
@@ -214,6 +216,7 @@ import gcpsig.alternatives.attribution as at
 import gcpsig.alternatives.auxiliary as aux
 import gcpsig.alternatives.battery_run as br
 from gcpsig.acquisition.day_of_year import TOLERANCES, in_new_year_window, read_against
+from gcpsig.acquisition.failure_disclosed import require_disclosed_release
 from gcpsig.acquisition.phase1_run import (
     DAY_OF_YEAR_CONTROL_ID,
     DAY_OF_YEAR_DECIDES,
@@ -222,7 +225,6 @@ from gcpsig.acquisition.phase1_run import (
     Phase1HoldError,
     Phase1Reading,
     day_of_year_construction,
-    phase1_hold_failures,
     read_phase1_verdict,
 )
 from gcpsig.alternatives.attribution import (
@@ -485,9 +487,12 @@ from gcpsig.supervised.test_d import window_robust as section_6_4_criterion
 #: 24 since 2026-12-10 (review round 7, K1): ``era_check`` gains ``disclosure``, §7.8-D2's
 #: statement that the check's power against an era imbalance that does inflate Test A is
 #: unmeasured (:data:`ERA_CHECK_POWER_UNMEASURED`), in every report. It decides nothing.
+#: 25 since 2026-12-27 (that day's second amendment): ``phase1_failure_disclosed``, what §11 has
+#: every report say of check 2's failure, and an Outcome 2 worded as not reproduced to its band
+#: (:func:`outcome_2_as_disclosed`).
 #: Nothing reads the report's version: the report is the run's last output, written once and read
 #: back whole (:func:`write_outcome_report`).
-OUTCOME_REPORT_SCHEMA_VERSION: Final[int] = 24
+OUTCOME_REPORT_SCHEMA_VERSION: Final[int] = 25
 #: The report's file name.
 OUTCOME_REPORT_FILE: Final[str] = "study1_main_set_outcome.json"
 
@@ -4970,7 +4975,7 @@ def day_of_year_record_failures(
 
     - **its own**: the step's control id, and released on a Phase-1 verdict written at the
       record's own commit, as the hold releases a run
-      (:func:`gcpsig.acquisition.phase1_run.require_reproduced`);
+      (:func:`gcpsig.acquisition.failure_disclosed.require_disclosed_release`);
     - **the cleaning it read**: the primary analysis's alone, named by its record's sha256
       (:func:`cleaning_named_failures`); that it is the one the Phase-1 verdict given here names is
       :func:`cleaning_release_failures`';
@@ -6972,6 +6977,45 @@ def _phase5_not_run_text(phase5: Phase5RecordReading) -> str:
     return f"{PHASE5_NOT_RUN}central: {primary.central} period: {primary.period}"
 
 
+def disclosure_failures(inputs: MainSetInputs, disclosed: Mapping[str, Any]) -> list[str]:
+    """Return each released run that does not say of check 2's failure what ``disclosed`` says.
+
+    §11 has every report of a result of Phases 3 to 5 say it, and a run's record carries what its
+    hold returned (``phase1_verdict``). ``disclosed`` is the hold's on the release beside the Phase-1
+    verdict given here, that release's sha256 with it, so a run released on another is refused.
+    """
+    failures = []
+    for name in _released_runs(inputs):
+        seen = getattr(inputs, name).document.get("phase1_verdict")
+        said = seen.get("failure_disclosed") if isinstance(seen, dict) else None
+        if said != disclosed:
+            failures.append(f"{name} does not say of check 2's failure what the release given says")
+    return failures
+
+
+def outcome_2_as_disclosed(
+    reported: ReportedOutcome, disclosed: Mapping[str, Any], *, reproduced: bool
+) -> ReportedOutcome:
+    """Return ``reported`` with an Outcome 2 worded as §7.4 words it where check 2 still fails.
+
+    §7.4's Outcome 2 is a clean null with the published result reproduced by §11's two checks, "or,
+    where check 2 still fails when the hold ends under §11's rules, not reproduced to its band, which
+    the report says beside both composites". The registered assembly knows the first wording alone
+    and gives it as the outcome's basis, so the basis is replaced where check 2 fails (``reproduced``
+    is the Phase-1 verdict's). Any other outcome is unchanged.
+    """
+    if reproduced or reported.base.outcome is not BaseOutcome.FULL_NULL:
+        return reported
+    check = disclosed["check_2"]
+    basis = (
+        "§7.4 Outcome 2 — all tests clean null, and the published result not reproduced to its "
+        f"band: §11's check 2 gives {check['pipeline_composite']:.3f} against "
+        f"{check['published_composite']:.3f}, with a limit of {check['band']} (scope: §6.8.7 and "
+        "§7.8-A4 — a null is evidence against window-concentrated effects only)"
+    )
+    return replace(reported, base=replace(reported.base, basis=basis))
+
+
 def compose_outcome_report(inputs: MainSetInputs) -> dict[str, Any]:
     """Read every input, audit it, and return the §7.4 outcome report.
 
@@ -6994,8 +7038,8 @@ def compose_outcome_report(inputs: MainSetInputs) -> dict[str, Any]:
         If an input cannot be vouched for (``source`` names which), or the registered values are
         not tied to R.
     Phase1HoldError
-        If the Phase-1 verdict does not release the runs: not reproduced, written at another commit,
-        or not covering the main set (§11; the Phase-1 hold, amendment 2026-11-29, eighth entry).
+        If the hold has not ended on the Phase-1 verdict given and the release beside it (§11's three
+        conditions, amendment 2026-12-27, second entry), or either was written at another commit.
     ValueError
         From the assembly, if the gate's record is not one the gate writes or does not permit
         lock-in (:func:`gcpsig.supervised.outcome.assemble_reported_outcome`).
@@ -7024,9 +7068,13 @@ def compose_outcome_report(inputs: MainSetInputs) -> dict[str, Any]:
     if tied:
         raise OutcomeInputError("inputs", tied)
     commit = str(inputs.phase1.document["git_commit"])
-    held = phase1_hold_failures(inputs.phase1.document, git_head=commit)
-    if held:
-        raise Phase1HoldError("the Phase-1 hold: " + "; ".join(held))
+    hold = require_disclosed_release(inputs.phase1.path, git_head=commit)
+    if hold["sha256"] != inputs.phase1.sha256:
+        raise Phase1HoldError(f"the Phase-1 hold: {inputs.phase1.path} changed since it was read")
+    disclosed: dict[str, Any] = hold["failure_disclosed"]
+    unsaid = disclosure_failures(inputs, disclosed)
+    if unsaid:
+        raise OutcomeInputError("inputs", unsaid)
     phase1: Phase1Reading = read_phase1_verdict(inputs.phase1.document)
     phase3 = read_phase3_record(
         inputs.phase3.document, config=Phase3Config.from_registered(inputs.registered)
@@ -7101,10 +7149,13 @@ def compose_outcome_report(inputs: MainSetInputs) -> dict[str, Any]:
             phase4_event_independent_anomalies=phase4.event_independent_anomalies,
             phase5=phase5.zone.resolution,
             genuineness_gate=phase3.genuineness_gate,
-            phase1_integrity_reproduced=phase1.reproduced,
+            # Outcome 2's second conjunct holds either way once the hold has ended under §11's rules
+            # (§7.4, amendment 2026-12-27); outcome_2_as_disclosed gives the wording.
+            phase1_integrity_reproduced=True,
         ),
         lock_in,
     )
+    reported = outcome_2_as_disclosed(reported, disclosed, reproduced=phase1.reproduced)
     # §7.7's overlay, read once: the report states it and the ledger labels its entry from it.
     battery_attribution = battery_attribution_report(reported, battery, inputs.registered, lock_in)
     ledger = assemble_ledger(
@@ -7160,6 +7211,8 @@ def compose_outcome_report(inputs: MainSetInputs) -> dict[str, Any]:
                 *_phase4_arm_documents(inputs),
             )
         },
+        # §11: what every report says of check 2's failure, first.
+        "phase1_failure_disclosed": disclosed,
         "outcome": reported_outcome_report(reported),
         # §7.7: the battery's overlay on a base Outcome 1, 4, 6, 8 or 12, or why it is not applied.
         "battery_attribution": battery_attribution,

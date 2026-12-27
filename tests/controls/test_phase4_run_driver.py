@@ -51,7 +51,8 @@ import pyarrow.parquet as pq
 import pytest
 
 import gcpsig.anomaly.scan as scan_module
-from gcpsig.acquisition import clean_archive, phase1_run
+from gcpsig.acquisition import clean_archive, failure_disclosed, phase1_run
+from gcpsig.acquisition.failure_disclosed import release_beside
 from gcpsig.acquisition.phase1_run import CLEAN_RECORD, RELEASED_CLEANING_KEYS
 from gcpsig.anomaly.enrichment import EventWindow, build_aggregate_score_field, cross_day_structure
 from gcpsig.anomaly.scan import STRIDE_SECONDS, HoldoutFit, ScanResult, build_window_starts
@@ -91,7 +92,13 @@ from gcpsig.controls.runners.aggregator import PHASE4_ANOMALY_SCAN_CONTROL_ID, a
 from gcpsig.controls.runners.phase4_anomaly_scan import CONTROL_ID, compose_phase4_anomaly_scan
 from gcpsig.controls.runners.phase4_enrichment_control import diurnality_from_field, events_digest
 from tests._system_path import SYSTEM_PATH
-from tests.acquisition.phase1_days import clean_whole_span, write_phase1_verdict
+from tests.acquisition.phase1_days import (
+    BROKEN_RELEASES,
+    break_release,
+    clean_whole_span,
+    write_phase1_verdict,
+    write_release,
+)
 from tests.controls.gcp_days import write_gcp_day
 
 # The gate is read on the pre-registration with no R recorded, whatever its header says today
@@ -224,10 +231,12 @@ class Setup:
         (``clean_record_sha256``, or ``error_list_clean_record_sha256`` for §8's error-list arm:
         :data:`gcpsig.acquisition.phase1_run.RELEASED_CLEANING_KEYS`, the inputs
         :func:`gcpsig.acquisition.phase1_run.reproduce` writes), editing the verdict in place, so
-        its commit and whatever else a test wrote there stay."""
+        its commit and whatever else a test wrote there stay; the release beside it is written again
+        on the verdict as it then stands."""
         sha = _sha256(archive / CLEAN_RECORD)
         key = RELEASED_CLEANING_KEYS[arm]
         _edit(self.phase1_verdict, lambda d: d["result"]["inputs"].update({key: sha}))
+        write_release(self.phase1_verdict)
 
     def clone_args(self, *, archive: Path | None = None) -> list[str]:
         where = self.clone_archive if archive is None else archive
@@ -786,22 +795,29 @@ def _exit_code(args: list[str]) -> int:
 
 class TestTheRealFitWaitsForPhase1:
     """``proposal_v2.tex``, Phase 1: "On failure: a Phase 1 hold". The real fit, the real run's first
-    read of the archive, refuses before it fits unless its Phase-1 verdict reads reproduced, at this
-    commit, on an archive covering the main set. Mirror: with the fixture's releasing verdict the
+    read of the archive, refuses before it fits unless its Phase-1 verdict is at this commit, on an
+    archive covering the main set, and the release beside it meets §11's three conditions (amendment
+    2026-12-27, second entry). ``phase4_run`` calls the registered hold, and the driver stands the
+    new one in for it, so these cases are also what shows that it does: under the registered hold a
+    verdict whose check 2 passes would release without a release beside it, and one whose check 2
+    fails would not release with one. Mirror: with the fixture's releasing verdict the
     real fit reaches the fit (``TestTheFitStep``). The hold's refusal exits 3 and the driver's other
     refusals 1, so a test reads which guard refused by type."""
 
-    def test_a_reproduced_verdict_releases_the_fit(
-        self, setup: Setup, monkeypatch: pytest.MonkeyPatch
+    @pytest.mark.parametrize("reproduced", [True, False], ids=["check_2_passes", "check_2_fails"])
+    def test_a_verdict_with_its_release_releases_the_fit(
+        self, setup: Setup, monkeypatch: pytest.MonkeyPatch, reproduced: bool
     ) -> None:
         setup.built()
+        write_phase1_verdict(setup.phase1_verdict, HEAD, reproduced=reproduced)
+        setup.name_the_cleaning(setup.archive)
         _stop_at_the_fit(monkeypatch)
         with pytest.raises(_ReachedError):
             drv.main(setup.fit_args())
 
     @pytest.mark.parametrize(
         "verdict",
-        ["none", "absent", "not_reproduced", "another_commit", "a_dry_runs_span"],
+        ["none", "absent", "another_commit", "a_dry_runs_span", *BROKEN_RELEASES],
     )
     def test_a_verdict_that_does_not_release_is_refused_before_the_fit(
         self, setup: Setup, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, verdict: str
@@ -812,8 +828,9 @@ class TestTheRealFitWaitsForPhase1:
         if verdict == "none":
             args = setup.fit_args(with_phase1_verdict=False)
         else:
-            if verdict == "not_reproduced":
-                write_phase1_verdict(where, HEAD, reproduced=False)
+            if verdict in BROKEN_RELEASES:
+                write_phase1_verdict(where, HEAD)
+                break_release(where, verdict)
             elif verdict == "another_commit":
                 write_phase1_verdict(where, "d" * 40)
             elif verdict == "a_dry_runs_span":
@@ -853,16 +870,21 @@ class TestTheRealFitWaitsForPhase1:
             drv.main(base)
 
     def test_the_record_names_the_verdict_it_was_released_on(self, setup: Setup) -> None:
-        """Oracle: the verdict file, hashed here."""
+        """Oracle: the verdict file and its release, hashed here, and what the release says of check
+        2's failure, which the run's record says too (§11)."""
         setup.built()
         assert drv.main(setup.fit_args()) == 0
         doc = json.loads((run_dir(setup.out) / FIT_RECORD).read_text())
+        beside = release_beside(setup.phase1_verdict)
+        said = json.loads(beside.read_text())["result"]["failure_disclosed"]
+        assert said["says"]
         assert doc["phase1_verdict_seen"] == {
             "verdict": str(setup.phase1_verdict.resolve()),
             "sha256": _sha256(setup.phase1_verdict),
             "git_commit": HEAD,
             "first_day": "1998-08-01",
             "last_day": "2015-12-31",
+            "failure_disclosed": {"release_sha256": _sha256(beside), **said},
         }
 
     def test_the_clones_record_names_no_verdict(self, setup: Setup) -> None:
@@ -1007,9 +1029,9 @@ class TestTheRealFitReadsPhase1sCleaning:
         self, setup: Setup, monkeypatch: pytest.MonkeyPatch, named: str
     ) -> None:
         """The archive is Phase 1's primary cleaning, valid by its record, and the verdict that
-        releases the run names another cleaning's record, or none: the fit would read a cleaning
-        Phase 1 did not reproduce on. Exit 1 (a refusal, not the hold's 3), nothing fitted, the
-        run's directory empty. Mirror: ``test_phase1s_primary_cleaning_reaches_the_fit``, whose
+        releases the run names another cleaning's record: the fit would read a cleaning check 2 was
+        not run on. Exit 1 (a refusal, not the hold's 3), nothing fitted, the run's directory empty.
+        One that names none is held (3), since its release is on both cleanings. Mirror: ``test_phase1s_primary_cleaning_reaches_the_fit``, whose
         verdict names the archive's record. Oracle: the verdict's own ``clean_record_sha256``, the
         field Phase 1's ``reproduce`` writes."""
         setup.built()
@@ -1022,8 +1044,9 @@ class TestTheRealFitReadsPhase1sCleaning:
                 inputs["clean_record_sha256"] = hashlib.sha256(b"another cleaning").hexdigest()
 
         _edit(setup.phase1_verdict, rename)
+        write_release(setup.phase1_verdict)
         _stop_at_the_fit(monkeypatch)
-        assert _exit_code(setup.fit_args()) == 1
+        assert _exit_code(setup.fit_args()) == (HOLD_REFUSED if named == "no_record" else 1)
         assert setup.fits == []
         assert _tree(setup.out) == []
 
@@ -1034,7 +1057,7 @@ class TestTheRealFitReadsPhase1sCleaning:
         verdict replaced between the hold's read and the cleaning's, naming the same cleaning, is
         refused. The replacement is made by wrapping the hold the fit calls."""
         setup.built()
-        real = phase1_run.require_reproduced
+        real = failure_disclosed.require_disclosed_release
 
         def then_replaced(verdict: Path | None, *, git_head: str) -> dict[str, Any]:
             seen = real(verdict, git_head=git_head)
@@ -1042,7 +1065,7 @@ class TestTheRealFitReadsPhase1sCleaning:
             _edit(Path(verdict), lambda d: d.update(notes="replaced after the hold read it"))
             return seen
 
-        monkeypatch.setattr(phase1_run, "require_reproduced", then_replaced)
+        monkeypatch.setattr(failure_disclosed, "require_disclosed_release", then_replaced)
         _stop_at_the_fit(monkeypatch)
         assert _exit_code(setup.fit_args()) == 1
         assert setup.fits == []

@@ -45,6 +45,7 @@ import gcpsig.alternatives.battery_run as br
 import gcpsig.supervised.main_set_outcome as mso
 from gcpsig.acquisition import phase1_run
 from gcpsig.acquisition.day_of_year import TOLERANCES, DayStatistic, read_against
+from gcpsig.acquisition.failure_disclosed import release_beside
 from gcpsig.acquisition.phase1_run import (
     CLEAN_RECORD,
     RELEASED_CLEANING_KEYS,
@@ -120,10 +121,12 @@ from gcpsig.supervised.outcome import (
     ATTRIBUTED_STANDING_RULE,
     SECTION_7_5_GATE_NOT_APPLICABLE,
     BaseOutcome,
+    BaseOutcomeResult,
     GenuinenessGate,
     LockInStanding,
     OutcomeInputs,
     Phase5Resolution,
+    ReportedOutcome,
     assemble_reported_outcome,
     locus_for,
     read_phase5,
@@ -147,7 +150,13 @@ from gcpsig.supervised.phase3.run import (
     phase3_verdict,
 )
 from gcpsig.supervised.supplementaries_run import SupplementariesRun
-from tests.acquisition.phase1_days import AFTER_K, phase1_envelope
+from tests.acquisition.phase1_days import (
+    AFTER_K,
+    BROKEN_RELEASES,
+    break_release,
+    phase1_envelope,
+    write_release,
+)
 from tests.controls import era_records as er
 from tests.controls import test_phase4_arms as p4arms
 from tests.controls.test_phase4_run_driver import Setup, _run_all, drv, setup  # noqa: F401
@@ -452,6 +461,13 @@ class World:
         if name == "phase1":
             assert not (self.phase4_arms or self.phase4_arm_refusals), "arms are not re-pointed"
             sha = hashlib.sha256(path.read_bytes()).hexdigest()
+            # The release beside it is written again on the verdict as it then stands, and every run
+            # says what that release says.
+            release = write_release(path)
+            said = {
+                "release_sha256": hashlib.sha256(release.read_bytes()).hexdigest(),
+                **json.loads(release.read_text(encoding="utf-8"))["result"]["failure_disclosed"],
+            }
             for run in (
                 "phase3",
                 "phase4",
@@ -460,7 +476,9 @@ class World:
                 *(("battery",) if self.battery else ()),
                 *(("day_of_year",) if self.day_of_year else ()),
             ):
-                self.edit(run, lambda d: d["phase1_verdict"].update(sha256=sha))
+                self.edit(
+                    run, lambda d: d["phase1_verdict"].update(sha256=sha, failure_disclosed=said)
+                )
 
     def inputs(self, *, gate: Gate | None = None) -> mso.MainSetInputs:
         lock_in = (
@@ -662,6 +680,7 @@ def world(
     # reproduce names the cleaning it read (Setup.cleaned): that verdict is the one every record
     # here is released on and the one the composer is given.
     phase1.write_bytes(setup.phase1_verdict.read_bytes())
+    release_beside(phase1).write_bytes(release_beside(setup.phase1_verdict).read_bytes())
     for path in (setup.out / VERDICT_FILE, setup.clone_out / CLONE_VERDICT_FILE):
         doc = json.loads(path.read_text())
         doc["import_manifest"] = manifest
@@ -4352,7 +4371,7 @@ class TestSection67sNonlinearReading:
         assert report["phase5"]["arms_nonlinear_reading"] == before
         assert script.main(world.argv()) == 0
         written = json.loads((world.out / mso.OUTCOME_REPORT_FILE).read_text())
-        assert written["schema_version"] == mso.OUTCOME_REPORT_SCHEMA_VERSION == 24
+        assert written["schema_version"] == mso.OUTCOME_REPORT_SCHEMA_VERSION == 25
         assert written["phase5"]["nonlinear_reading"] == _nonlinear_stated(ps, text, halves)
 
     def test_an_arm_reads_its_own_p_s_not_the_primary_s(self, world: World) -> None:
@@ -4445,7 +4464,7 @@ class TestSection67sNonlinearReading:
         assert report["phase5"]["zone"] == before["phase5"]["zone"]
         assert script.main(world.argv()) == 0
         written = json.loads((world.out / mso.OUTCOME_REPORT_FILE).read_text())
-        assert written["schema_version"] == 24
+        assert written["schema_version"] == 25
         assert written["phase5"]["nonlinear_reading"] == phase5["nonlinear_reading"]
         assert written["phase5"]["arms_nonlinear_reading"] == phase5["arms_nonlinear_reading"]
 
@@ -4669,7 +4688,7 @@ class TestSection67sPerSummaryTests:
         assert script.main(world.argv()) == 0
         written = json.loads((world.out / mso.OUTCOME_REPORT_FILE).read_text())
         assert written["phase5"]["summary_tests"] == stated
-        assert written["schema_version"] == mso.OUTCOME_REPORT_SCHEMA_VERSION == 24
+        assert written["schema_version"] == mso.OUTCOME_REPORT_SCHEMA_VERSION == 25
 
     def test_they_decide_nothing(self, world: World) -> None:
         """Every per-summary p of every arm moved to an end of its range: the stated p's move (the
@@ -5297,21 +5316,99 @@ class TestAPhase3ArmRefused:
 
 
 class TestThePhase1Hold:
-    def test_a_verdict_that_does_not_read_reproduced_holds_the_report(self, world: World) -> None:
-        """The hold's refusal exits 3; every other refusal 1 (§2.6: told apart by status). The runs
-        name the changed verdict, so only the hold refuses."""
+    """§11 (amendment 2026-12-27, second entry): the hold ends on the release beside the Phase-1
+    verdict, whether or not check 2 passes, and every report says what the release says."""
 
-        def not_reproduced(d: dict[str, Any]) -> None:
-            d["result"]["reproduction"]["reproduced"] = False
-            # Check 2 failing as its figures give it: composites six bands apart (O-S4 = O-I2).
-            pipeline = d["result"]["reproduction"]["pipeline"]
-            pipeline.update(passed=False, pipeline_composite=pipeline["published_composite"] + 0.3)
+    @staticmethod
+    def _check_2_fails(d: dict[str, Any]) -> None:
+        """Check 2 failing as its figures give it: composites six bands apart (O-S4 = O-I2), the
+        two events' Z moved by the same 0.3 between them."""
+        d["result"]["reproduction"]["reproduced"] = False
+        pipeline = d["result"]["reproduction"]["pipeline"]
+        pipeline.update(
+            passed=False,
+            within_band=False,
+            pipeline_composite=pipeline["published_composite"] + 0.3,
+        )
+        for row in pipeline["compared"]:
+            row["pipeline_z"] = row["published_z"] + 0.3 / math.sqrt(2)
 
-        world.edit("phase1", not_reproduced)
+    @pytest.mark.parametrize("how", BROKEN_RELEASES)
+    def test_a_release_that_does_not_hold_holds_the_report(self, world: World, how: str) -> None:
+        """The hold's refusal exits 3; every other refusal 1 (§2.6: told apart by status). Check 2
+        passes in the fixture's verdict, which alone released the report before the amendment."""
+        break_release(world.phase1, how)
         with pytest.raises(Phase1HoldError):
             mso.compose_outcome_report(world.inputs())
         assert script.main(world.argv()) == 3
         assert not world.out.exists()
+
+    def test_check_2_failing_gives_the_report_which_says_so(
+        self, world: World, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        """Hand oracle for what is said: 1.3 against 1.0 over two events, the whole 0.3 in the one
+        period both are counted in, tests 2 and 3 not met. The abstract's sentence is printed."""
+        world.edit("phase1", self._check_2_fails)
+        assert script.main(world.argv()) == 0
+        said = json.loads((world.out / mso.OUTCOME_REPORT_FILE).read_text())[
+            "phase1_failure_disclosed"
+        ]
+        check = said["check_2"]
+        assert (check["events"], check["band"]) == (2, 0.05)
+        assert (check["pipeline_composite"], check["published_composite"]) == (1.3, 1.0)
+        assert check["period_parts"] == {"2000-2005": pytest.approx(0.3, abs=1e-12)}
+        assert said["tests_met"] == {"1": True, "2": False, "3": False}
+        assert (
+            said["release_sha256"]
+            == hashlib.sha256(release_beside(world.phase1).read_bytes()).hexdigest()
+        )
+        assert "1.300 against 1.000" in said["abstract"]
+        assert said["abstract"] in capsys.readouterr().out
+
+    @pytest.mark.parametrize("run", ["phase3", "phase4", "phase5"])
+    @pytest.mark.parametrize("broken", ["another_release", "says_nothing"])
+    def test_a_run_that_does_not_say_what_the_release_says_is_refused(
+        self, world: World, run: str, broken: str
+    ) -> None:
+        def unsaid(d: dict[str, Any]) -> None:
+            if broken == "another_release":
+                d["phase1_verdict"]["failure_disclosed"]["release_sha256"] = "0" * 64
+            else:
+                del d["phase1_verdict"]["failure_disclosed"]
+
+        world.edit(run, unsaid)
+        with pytest.raises(mso.OutcomeInputError) as refused:
+            mso.compose_outcome_report(world.inputs())
+        assert refused.value.source == "inputs"
+        assert len(refused.value.failures) == 1
+        assert refused.value.failures[0].split()[0] == run
+        assert script.main(world.argv()) == 1
+        assert not world.out.exists()
+
+    def test_outcome_2_says_the_published_result_was_not_reproduced(self, world: World) -> None:
+        """§7.4: "or, where check 2 still fails when the hold ends under §11's rules, not reproduced
+        to its band, which the report says beside both composites". The outcome is Outcome 2 either
+        way; with check 2 passing its basis is the registered assembly's. No other outcome's basis
+        moves."""
+        passing = mso.compose_outcome_report(world.inputs())["outcome"]
+        world.edit("phase1", self._check_2_fails)
+        failing = mso.compose_outcome_report(world.inputs())["outcome"]
+        assert passing["outcome"] == failing["outcome"] == BaseOutcome.FULL_NULL.value
+        before, after = passing["base"].pop("basis"), failing["base"].pop("basis")
+        assert "reproduction achieved" in before and "reproduction achieved" not in after
+        assert "not reproduced to its band" in after and "1.300 against 1.000" in after
+        assert passing == failing
+
+    @pytest.mark.parametrize("outcome", [BaseOutcome.FULL_NULL, BaseOutcome.FRAGILE_SIGNAL])
+    def test_only_outcome_2_s_basis_moves(self, outcome: BaseOutcome) -> None:
+        base = BaseOutcomeResult(
+            outcome=outcome, undetermined=None, battery_overlay_applies=False, basis="as registered"
+        )
+        reported = ReportedOutcome(base=base, standing=LockInStanding.CONFIRMATORY)
+        check = {"pipeline_composite": 1.3, "published_composite": 1.0, "band": 0.05}
+        same = mso.outcome_2_as_disclosed(reported, {"check_2": check}, reproduced=False)
+        assert (same.base.basis == "as registered") is (outcome is not BaseOutcome.FULL_NULL)
+        assert mso.outcome_2_as_disclosed(reported, {"check_2": check}, reproduced=True) == reported
 
     def test_a_reproduced_verdict_writes_the_report(self, world: World) -> None:
         """The mirror: the unchanged inputs give the report, written once and read back."""
@@ -5598,7 +5695,9 @@ class TestThePhase4Arms:
         2), then to 10, when §6.6's day-of-year diagnostic was reported beside §6.6
         (``day_of_year``; the owner's decision of 2026-12-06, fourth entry, item 1), then to 11,
         when Phase 5's refused arms were listed (``arms.refused.phase5``) and each arm's eggs and
-        D² windows left out reported (amendment 2026-12-06, sixth entry). Oracle: the
+        D² windows left out reported (amendment 2026-12-06, sixth entry). Later moves are listed at
+        the constant; the last, to 25, came with ``phase1_failure_disclosed`` (amendment 2026-12-27,
+        second entry). Oracle: the
         decision's number, read from the file the driver writes, beside the keys that changed. A
         pin by design: moving the version is a decision of its own, and this names the one that
         set it."""
@@ -5606,7 +5705,7 @@ class TestThePhase4Arms:
         _phase4_arm_refusal(world, "error_list")
         assert script.main(world.argv()) == 0
         written = json.loads((world.out / mso.OUTCOME_REPORT_FILE).read_text())
-        assert written["schema_version"] == mso.OUTCOME_REPORT_SCHEMA_VERSION == 24
+        assert written["schema_version"] == mso.OUTCOME_REPORT_SCHEMA_VERSION == 25
         assert written["day_of_year"]["status"] == "not_run"
         assert "battery_attribution" in written and "battery_test_demotions" in written
         assert written["phase_demotions"] == {}
@@ -7412,7 +7511,7 @@ class TestTheResidualAndTheFraction:
         _with_residual(world, monkeypatch, _BLOCKS["substantial_negative"]())
         assert script.main(world.argv()) == 0
         written = json.loads((world.out / mso.OUTCOME_REPORT_FILE).read_text())
-        assert written["schema_version"] == mso.OUTCOME_REPORT_SCHEMA_VERSION == 24
+        assert written["schema_version"] == mso.OUTCOME_REPORT_SCHEMA_VERSION == 25
         battery = written["battery_attribution"]
         assert battery["attribution"]["outcome"] is None
         assert battery["attribution"]["section_7_5"] == SECTION_7_5_RESIDUAL

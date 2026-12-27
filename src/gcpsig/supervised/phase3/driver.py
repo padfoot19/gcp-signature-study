@@ -28,8 +28,9 @@ Test C's interval is the permutation shift, read off the same label-permutation 
 
 Before either call reads an archive file, a real run passes the Phase-1 hold
 (:func:`admit_archive_run`, ``proposal_v2.tex``, Phase 1: "On failure: a Phase 1 hold"): it is
-released only by a Phase-1 verdict that reads ``reproduced`` at the run's own commit, on an
-archive covering the main set. A dry run on a synthetic archive takes none.
+released only on §11's three conditions for going on with check 2's failure disclosed (amendment
+2026-12-27, second entry), by a Phase-1 verdict at the run's own commit, on an archive covering the
+main set, and the release beside it. A dry run on a synthetic archive takes none.
 """
 
 from __future__ import annotations
@@ -40,7 +41,7 @@ from datetime import date
 from pathlib import Path
 from typing import Any, Final
 
-from gcpsig.acquisition.phase1_run import require_reproduced
+from gcpsig.acquisition.failure_disclosed import require_disclosed_release
 from gcpsig.acquisition.registry import EventRegistry
 from gcpsig.controls.genuineness import GenuinenessReport, excluded_by_share_cap
 from gcpsig.eventset.admission import admit_windows
@@ -186,14 +187,15 @@ def _with_baselines(
 def admit_archive_run(
     phase1_verdict: Path | None, *, synthetic_stand_in: bool, git_head: str | None
 ) -> dict[str, Any] | None:
-    """Hold a real Phase-3 run until Phase 1 has reproduced; let a dry run through without a verdict.
+    """Hold a real Phase-3 run until §11's hold ends; let a dry run through without a verdict.
 
     ``proposal_v2.tex``, Phase 1: "On failure: a Phase 1 hold". The driver calls this before it
-    reads any archive file (the index is the first read): a real run is released only by a
-    Phase-1 verdict that reads ``reproduced``, written at ``git_head``, the commit the run's
-    records name, on an archive covering the main set
-    (:func:`gcpsig.acquisition.phase1_run.require_reproduced`). A dry run, on a synthetic archive,
-    takes none.
+    reads any archive file (the index is the first read): a real run is released only on §11's three
+    conditions, by a Phase-1 verdict written at ``git_head``, the commit the run's records name, on
+    an archive covering the main set, and the release beside it
+    (:func:`gcpsig.acquisition.failure_disclosed.require_disclosed_release`; amendment 2026-12-27,
+    second entry). Until then the verdict had to read ``reproduced``, as the texts of the drivers
+    that call this still say. A dry run, on a synthetic archive, takes none.
 
     Returns
     -------
@@ -218,7 +220,7 @@ def admit_archive_run(
         return None
     if git_head is None:
         raise ValueError("a real run names the commit its records carry, which the hold reads")
-    return require_reproduced(phase1_verdict, git_head=git_head)
+    return require_disclosed_release(phase1_verdict, git_head=git_head)
 
 
 def prepare_phase3(

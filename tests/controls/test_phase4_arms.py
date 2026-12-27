@@ -89,7 +89,7 @@ from gcpsig.paths.features import window_feature
 from gcpsig.paths.window import build_window, exceeds_null_bar
 from gcpsig.supervised.phase3.features import ArmRunRefusedError
 from tests._system_path import SYSTEM_PATH
-from tests.acquisition.phase1_days import write_phase1_verdict
+from tests.acquisition.phase1_days import break_release, write_phase1_verdict, write_release
 from tests.controls.test_phase4_run_driver import (
     EVENTS,
     HEAD,
@@ -731,7 +731,16 @@ def _break_no_phase1_verdict(a: Arms, mp: pytest.MonkeyPatch) -> list[str]:
 
 @_fit_break(code=adrv.ORDER_REFUSED)
 def _break_a_phase1_verdict_that_does_not_release(a: Arms, mp: pytest.MonkeyPatch) -> list[str]:
-    path = write_phase1_verdict(a.root / "p1_other" / "v.json", HEAD, reproduced=False)
+    path = write_phase1_verdict(a.root / "p1_other" / "v.json", HEAD)
+    break_release(path, "a_moved_z")
+    return a.fit_args(OOB, phase1_verdict=path)
+
+
+@_fit_break(code=adrv.ORDER_REFUSED)
+def _break_a_phase1_verdict_with_no_release(a: Arms, mp: pytest.MonkeyPatch) -> list[str]:
+    """Check 2 passes there: the registered hold would let it through."""
+    path = write_phase1_verdict(a.root / "p1_other" / "v.json", HEAD)
+    break_release(path, "no_release")
     return a.fit_args(OOB, phase1_verdict=path)
 
 
@@ -743,6 +752,7 @@ def _break_a_phase1_verdict_that_did_not_release_the_primary(
     path.parent.mkdir()
     shutil.copy(a.s.phase1_verdict, path)
     _edit(path, lambda d: d.update(notes="another run's verdict"))
+    write_release(path)
     return a.fit_args(OOB, phase1_verdict=path)
 
 
@@ -958,28 +968,31 @@ class TestTheFitRefuses:
         # Refused before anything is written: no record, and not the draw's copy either.
         assert _tree(arms_setup.root) == before
 
-    def test_a_verdict_naming_no_error_list_cleaning_refuses_that_arm(
+    def test_a_verdict_naming_no_error_list_cleaning_holds_both_arms(
         self,
         setup: Setup,  # noqa: F811 -- the primary run's fixture
         tmp_path: Path,
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
-        """The primary released on a Phase-1 verdict naming no error-list cleaning, as one written
-        before 2026-12-06 does; the error-list arm's archive Phase 1's valid cleaning at this
-        commit. The error-list arm is refused before its fit, writing nothing; the out-of-bound
-        arm, which reads the primary's archive, reaches its fit. Oracle: the verdict's inputs,
-        read here, name no error-list cleaning."""
+        """A Phase-1 verdict naming no error-list cleaning, as one written before 2026-12-06 does.
+        §11's first condition is on both cleanings (amendment 2026-12-27, second entry), so the hold
+        refuses either arm on it, writing nothing; until then the out-of-bound arm, which reads the
+        primary's archive, ran. Oracle: the verdict's inputs, read here, name none."""
         install_arm_substitutes(monkeypatch, HEAD)
         _run_all(setup)
+        _edit(
+            setup.phase1_verdict,
+            lambda d: d["result"]["inputs"].pop("error_list_clean_record_sha256"),
+        )
+        write_release(setup.phase1_verdict)
         inputs = json.loads(setup.phase1_verdict.read_text())["result"]["inputs"]
         assert "error_list_clean_record_sha256" not in inputs and "clean_record_sha256" in inputs
         a = Arms(s=setup, el_archive=write_error_list_archive(tmp_path / "el"), root=tmp_path)
         _stop_at_the_arm_fit(monkeypatch)
         before = _tree(tmp_path)
-        assert isinstance(_refused(a.fit_args(EL)), str)
+        for arm in (EL, OOB):
+            assert _refused(a.fit_args(arm)) == adrv.ORDER_REFUSED
         assert _tree(tmp_path) == before
-        with pytest.raises(_ReachedError):
-            adrv.main(a.fit_args(OOB))
 
 
 # -------------------------------------------------------------------------------- the scan

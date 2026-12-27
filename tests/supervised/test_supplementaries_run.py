@@ -962,9 +962,10 @@ class TestTheArchiveIsTheCleaningTheVerdictNames:
         named: str = "its own",
     ) -> tuple[Path, Path, list[str]]:
         """The archive, the verdict, and the real run's arguments on both, its records released
-        on that verdict. The verdict names the archive's record (``named`` "its own"), another
-        record ("another"), or none (a verdict written before 2026-12-06), so a break changes the
-        name alone and the run is released as its mirror is."""
+        on that verdict. The verdict names the archive's record (``named`` "its own") or another
+        record ("another"), so a break changes the name alone and the run is released as its mirror
+        is. A verdict that names none is the hold's to refuse
+        (``tests/acquisition/test_failure_disclosed.py``)."""
         from gcpsig.supervised.phase3.driver import admit_archive_run
         from tests.acquisition.phase1_days import write_phase1_verdict, write_primary_cleaning
 
@@ -973,7 +974,7 @@ class TestTheArchiveIsTheCleaningTheVerdictNames:
         other = hashlib.sha256(b"another cleaning's record").hexdigest()
         names = {"its own": {"clean_record_sha256": own}, "another": {"clean_record_sha256": other}}
         verdict = write_phase1_verdict(
-            tmp_path / "p1" / "phase1_reproduction.json", self.COMMIT, **names.get(named, {})
+            tmp_path / "p1" / "phase1_reproduction.json", self.COMMIT, **names[named]
         )
         hold = admit_archive_run(verdict, synthetic_stand_in=False, git_head=self.COMMIT)
         assert hold is not None
@@ -1020,7 +1021,6 @@ class TestTheArchiveIsTheCleaningTheVerdictNames:
         "broken",
         [
             "another_cleaning",
-            "names_none",
             "no_record",
             "another_commit",
             "parquet_rewritten",
@@ -1036,9 +1036,9 @@ class TestTheArchiveIsTheCleaningTheVerdictNames:
             world,
             tmp_path,
             archive_commit="b" * 40 if broken == "another_commit" else None,
-            named={"another_cleaning": "another", "names_none": "none"}.get(broken, "its own"),
+            named="another" if broken == "another_cleaning" else "its own",
         )
-        # another_cleaning and names_none change the verdict's name alone (``named``).
+        # another_cleaning changes the verdict's name alone (``named``).
         if broken == "no_record":
             (archive / CLEAN_RECORD).unlink()
         elif broken == "parquet_rewritten":

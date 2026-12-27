@@ -32,7 +32,8 @@ Steps
    out of the battery's surviving tests
    (:func:`gcpsig.supervised.main_set_outcome.lock_in_test_failures`).
 5. **The runs.** Phase 1's verdict, Phase 3's record, Phase 4's verdict and the main-set clone's,
-   Phase 5's record: one commit, R, K or F, read in ``--repo``, tied to R, the Phase-1 verdict reading reproduced, each audited
+   Phase 5's record: one commit, R, K or F, read in ``--repo``, tied to R, released on the Phase-1 verdict with check 2's
+   failure disclosed (the release beside that verdict; §11, amendment 2026-12-27, second entry), each audited
    by its reader (:func:`gcpsig.supervised.main_set_outcome.compose_outcome_report`). §7.8's
    supplementaries' record (``--supplementaries-record``, written by
    ``scripts/study1_supplementaries_run.py``) is optional: absent, its five ledger entries are listed
@@ -343,6 +344,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     else:
         named = "no named outcome: the protocol's clauses disagree on this pattern"
     print(f"wrote {target}: {named}, standing {outcome['standing']}")
+    print(written["phase1_failure_disclosed"]["abstract"])
     battery = written["battery_attribution"]
     if battery["status"] == "applied":
         attribution = battery["attribution"]
