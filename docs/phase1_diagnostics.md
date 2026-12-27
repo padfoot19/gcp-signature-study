@@ -2527,3 +2527,26 @@ Where a page gives several first values the closest to ours is used here, which 
 - **Its output was given to the code that ends the hold,** for the ten made-up files from 2000 on, cleaned under each arm's list: all 7,644,570 values are equal in each, and the first condition is met for both. This first showed a fault in the program: where the archive has no file for an early year, it wrote each later file's hash under another year's name, and the hold refused the comparison. It is corrected, with a test that fails without the correction, and the commit above has it. The main set's archive has a file for every year.
 
 **What this does not establish.** That the real files hold no form that the made-up ones lack. The second program stops on a row it does not know, and it has read only the event days.
+
+---
+
+## 2026-12-27 (fourth entry) — §11's first condition for going on is met: every value of the main set's two cleaned archives is in the files as fetched
+
+**What was run.** `scripts/check2_diagnosis/whole_archive.py` of the branch `s1-check2-diagnosis`, at the commit the third entry names, on Vanda (job `1853052`, 24 cores, 35 minutes, 14 core-hours), after R⁗ was filed as OSF Update 7. Its 17 tests passed there first, on made-up files. It read every daily file of the main set and the two archives cleaned for check 2 on 2026-12-26, the primary analysis's and §8's error-list arm's.
+
+**What it gives.**
+
+| archive | days compared | days not held | values in the archive | values in the files | equal | different |
+|---|---|---|---|---|---|---|
+| primary analysis | 5,814 | 30 | 25,259,657,730 | 25,259,657,730 | 25,259,657,730 | 0 |
+| §8's error-list arm | 5,814 | 30 | 24,829,823,619 | 24,829,823,619 | 24,829,823,619 | 0 |
+
+- No value is in one of the two only, none differs, and none is there twice. Every file could be read, and no day the study leaves out has a value in either archive.
+- The code that judges the condition (`gcpsig.acquisition.failure_disclosed.comparison_failures`) finds nothing against either comparison. It was given them with the archives' own cleaning records, so the files read are the ones each archive was cleaned from. The same comparison with one equal value fewer on one day is refused.
+- **The records:** `primary.json`, SHA-256 `3a2810a4a6e41aff7d57a224c29ec199975b44cb69af98d2e35912a0a2336c5e`, and `error_list.json`, `e557a410e6cb19a794c665008080dccde3bd7d1df421efd71c9bf313164e2c27`. They hold numbers of values by day and the files' SHA-256, no value and no sum.
+
+**What it establishes.** The two archives hold what GCP's files hold, with GCP's error list and the limits 0 to 200 applied, at the same eggs and seconds. The pipeline's reading and cleaning and the second program's agree on all of it, baseline windows included. The comparison counts for the archives cleaned again from K″ if every yearly file has the same SHA-256, and is run again on them otherwise.
+
+**What it does not.** It says nothing about data that GCP had and these files lack, and it does not explain why check 2 failed. Conditions 2 and 3 are read when §11's two checks run again from K″. Until then the hold stands.
+
+**One thing out of order.** The Lock-in clause has a new registration commit filed with its difference from the one before. OSF takes no new files in an update, so Update 7 gave R⁗'s hash and described the change, and the difference itself is deposited with the next update, as those of R′, R″ and R‴ were with Update 5. The comparison ran in between. It is no code of R⁗'s, and no step has run at R⁗.
