@@ -79,10 +79,14 @@ ARMS: Final[tuple[str, ...]] = ("primary", "error_list")
 #: The name the second program's comparison gives itself.
 COMPARISON: Final[str] = "whole_archive"
 
+#: A file's SHA-256, as every record here writes one.
 _SHA256_HEX: Final[re.Pattern[str]] = re.compile(r"[0-9a-f]{64}")
+#: A commit named in full: the program that made a comparison must be one commit and no other.
 _COMMIT_HEX: Final[re.Pattern[str]] = re.compile(r"[0-9a-f]{40}")
-#: The numbers of values a compared day gives, and those that must be zero.
+#: The numbers of values a compared day gives: the archive's, the second program's and the equal.
 _COUNTS: Final[tuple[str, ...]] = ("archive", "second", "equal")
+#: The numbers that must be zero: values in one of the two only, values that differ, and values a
+#: file gives twice.
 _DIFFERENCES: Final[tuple[str, ...]] = ("only_archive", "only_second", "differ", "twice")
 
 
