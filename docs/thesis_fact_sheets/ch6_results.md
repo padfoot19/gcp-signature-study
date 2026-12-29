@@ -64,7 +64,7 @@ None of these decides anything, and none is evidence for the hypothesis.
 | The level pattern: 0.37, 0.11, 0.19 and 0.06 | `posthoc/pattern_type.json`, by the registered rule. The primary analysis comes out equal to the record |
 | In simulations, 22 of 400 sets reached a positive verdict, and 14 of those failed on the same rule | P6 2026-12-14, readings R2 and R5 |
 | A result that fails Test D is a fragile signal | PR §7.2 |
-| Figure 6.5, five cases traced through the outcome tree | the registered program (`src/gcpsig/supervised/outcome.py`) on each case. Case 1: `records/phase3_record.json` and `records/lock_in_demotions.json`. Case 2: the zones of Table 6.9. Case 3: as case 2, with no demotion by the network test's control. Case 4: `posthoc/posthoc_checks.json`, `reading`, `test_d` and `gate`. Case 5: as case 4, supposing that Test D had passed, with the level pattern of `posthoc/pattern_type.json`. How often real and chance rejections pass Test D: `docs/phase6_diagnostics.md` 2026-11-17 (second entry) and 2026-11-18, and `docs/amendments.md` 2026-11-18 |
+| Figure 6.5, four cases traced through the outcome tree | the registered program (`src/gcpsig/supervised/outcome.py`) on each case. Case 1: `records/phase3_record.json` and `records/lock_in_demotions.json`. Case 2: the zones of Table 6.9. Case 3: as case 2, with no demotion by the network test's control. Case 4: `posthoc/posthoc_checks.json`, `reading`, `test_d` and `gate` |
 | The gate is passed; the largest losses are 27%, for egg 1022 and for the year 2001 | `posthoc/posthoc_checks.json`, `gate`: 4.76 and 4.77 × 10⁻⁶ of 6.50 × 10⁻⁶. Its control: 29 registered removals recomputed, no difference |
 
 ## The thesis's own judgement, and not the protocol's
