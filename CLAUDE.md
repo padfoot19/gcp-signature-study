@@ -6,14 +6,26 @@ Project-specific context for Claude Code working on the **GCP Signature Reanalys
 
 ## This repository holds Study 1 only
 
-Study 2's code and own documents were split out on 2026-12-15 and stay in the private, undivided
-repository. Where this file names `gcpsig.study2`, `proposal_study2.tex` or a `docs/study2_*` file,
-that is where it is. Nothing here may import Study 2.
+Study 2's code and own documents were split out on 2026-12-15 and stay in a private repository. Some documents here still name `gcpsig.study2`, `proposal_study2.tex` or a `docs/study2_*` file: that is where it is. Nothing here may import Study 2.
 
-Every commit hash changed in the split. One written before it, in any document, job file or commit
-message, is looked up in `docs/commit_map.tsv`.
+Every commit hash changed in the split. One written before it, in any document, job file or commit message, is looked up in `docs/commit_map.tsv`.
 
----
+## Where the study stands
+
+**The registered analysis is finished and its results have been read.**
+
+- **Registered** on OSF on 2026-12-16 (DOI 10.17605/OSF.IO/Z8UCJ). The header of `docs/pre_registration.md` lists every registration commit (R) and calibration commit (K). In force: R⁗ `9a8f2fc1` and K″ `ed6192cd`.
+- **The main set, 2000 to 2015, was analysed** at `a9ae39b4` (K″ with `configs/era_freeze.json` added) on 2026-12-27 and 2026-12-28. The results were first read on 2026-12-28.
+- **The outcome is a mixed pattern (§7.5).** It is in `docs/main_set_results.md`.
+
+What follows from that, for any work from here on:
+
+- **New analysis is post hoc.** What the pre-registration does not specify is exploratory (§3.4), and anything chosen after 2026-12-28 was chosen knowing the results. Say so wherever it is reported. It is not evidence for or against the hypothesis.
+- **Every report of a result says that §11's check 2 failed.** §11 ("What every report says") lists what to give: 6.932 against 7.126 over 445 events with a limit of 0.05, each period's part of the gap, that the three tests were written after the failure and two were not met, that the cause is not known, and when the decision to go on was made.
+- **A positive result is reported with its rival in the same paragraph** (§7.8-D4): it is as consistent with a goal-oriented effect, that is, one that comes from the experimenters' own choices, as with the target hypothesis.
+- **Phase 5, §6.9.1, §6.9.3 and §6.9.9 are exploratory.** Each failed a control, a validation or a power requirement at lock-in, before the main set was read (`docs/amendments.md` 2026-12-18 to 2026-12-23).
+- **The code and configuration behind the results do not change.** Each lock-in verdict is tied to the git blobs of the modules it imported, so even a comment edit in one of them breaks the tie. `tests/audit/test_phase4_control_freeze.py` pins 33 files in the same way, and the jobs refuse if a path under `configs/` differs from K's. New code goes in new files.
+- **An amendment made now** says that it is made knowing the results, and carries "What the unamended protocol would have produced" (§13).
 
 ## What this project is
 
@@ -23,12 +35,11 @@ The full specification is in `docs/proposal_v2.pdf`. The pre-registered protocol
 
 ## Compute model
 
-**Compute is chosen for the most accurate, robust result, and is bounded only by the compute access NUS provides — there is no laptop, portability, or hardware constraint on either study.** Where a more accurate method costs more (finer permutation, untruncated kernels, more configurations, GPU signature computation), provision the compute; never trade the result down to fit a smaller machine.
+**Compute is chosen for the most accurate, robust result, and is bounded only by the compute access NUS provides. There is no laptop, portability, or hardware constraint.** Where a more accurate method costs more (finer permutation, more replicates, more configurations), provision the compute; never trade the result down to fit a smaller machine.
 
-- **Study 1 (retrospective GCP reanalysis)** uses truncated-signature MMD (Chevyrev & Oberhauser 2022) on its methodological merits — a mature, statistic-free, geometry-aware nonparametric two-sample test that answers the analytical-flexibility critiques — not because of any hardware target. Its locked test spec (iisignature, truncated depths) is a *method* choice; the untruncated PDE-kernel variant is used where it sharpens the result.
-- **Study 2 (exploratory GDELT reanalysis)** runs at scale on institutional cluster + GPU. `proposal_study2.tex` §Compute + Appendix D size the current NUS provisioning (~10,000 CPU-hr + ~1,000 GPU-hr; the ~385k-bin signatures, dimension 1364, precomputed once on the GPU and reused across the sweep; brute-force full sweep benched at 14,000–85,000 CPU-hr). GPU/CUDA is first-class. Acquisition already runs on NUS HPC (the GDELT pull; `scripts/hpc/`).
+The study uses truncated-signature MMD (Chevyrev & Oberhauser 2022) on its methodological merits: a mature, statistic-free, geometry-aware nonparametric two-sample test that answers the analytical-flexibility critiques. Its locked test spec (iisignature, truncated depths) is a *method* choice. The lock-in controls and the main-set analysis ran on the CPU nodes of two NUS clusters, Atlas and Vanda; no GPU was used.
 
-Determinism is retained as engineering hygiene, not as a portability claim: one seed (`gcpsig.config.RNG_SEED`), a pinned environment, and recorded compute provenance make a result re-derivable *in the same environment* — needed for the permutation tests to mean anything, and never traded against accuracy. The pre-registration discipline (below, and `docs/study2_unblinding_discipline.md`) is about determinism and disclosure, independent of what hardware runs it.
+Determinism is retained as engineering hygiene, not as a portability claim: one seed (`gcpsig.config.RNG_SEED`), a pinned environment, and recorded compute provenance make a result re-derivable *in the same environment*. The permutation tests need that to mean anything, and it is never traded against accuracy.
 
 ## What makes this project methodologically sensitive
 
@@ -36,44 +47,39 @@ This is not a typical ML project. The scientific claim being investigated has be
 
 Concretely:
 
-- **No analytical flexibility after pre-registration is locked.** All hyperparameters — signature truncation depths L ∈ {4, 5, 6}, φ-scaling grid, permutation count B = 10,000, window sizes, decision thresholds — live in `configs/registered.yaml` (written at §9 calibration and committed as the calibration commit K, after the OSF registration commit R and before any main-set file is read, with K's hash filed on OSF — the pre-registration's Lock-in clause, amendment 2026-11-13, third entry; **absent pre-lock by design**, so pre-lock the values are read from the pre-registration/Appendix A). They are not modified ad hoc.
-- **Amendments are a documented process.** If the pre-registered protocol must change, an entry goes in `docs/amendments.md` with date, reason, and the exact modification, **before** any new run on the real archive.
-- **Blinding is structural, not conventional.** Modules under `src/gcpsig/anomaly/` must not have any import path that reaches the event registry, except the one enrichment step (`enrichment.py`) where labels enter (§3.2, §6.6), and that module's score-field half reads no event. Pytest tests enforce all of it — do not work around it.
-- **Pseudorandom control comes first.** All new analysis code is exercised on synthetic data first. The GCP's own algorithmic pseudorandom dataset no longer exists (GCP's reply of 2026-11-10), so §6.8.1's pseudorandom control runs on a clone the project builds by GCP's published construction (`gcpsig.controls.pseudorandom_clone`) from the archive's tuning-set files, after registration and before any main-set run (`docs/amendments.md` 2026-11-10, fifth entry). Real-archive runs of Phases 3–5 are gated on Phase 6 calibration passing on synthetic data and on that clone.
+- **No analytical flexibility after lock-in.** All hyperparameters (signature truncation depths, φ-scaling, permutation count, window sizes, decision thresholds) are fixed in the pre-registration's Appendix A, and those the calibration set are in `configs/registered.yaml`. That file was absent before the calibration commit K by design, and has not changed value since. They are not modified ad hoc.
+- **Amendments are a documented process.** If the protocol must change, an entry goes in `docs/amendments.md` with date, reason, and the exact modification, **before** any new run on the real archive.
+- **Blinding is structural, not conventional.** Modules under `src/gcpsig/anomaly/` must not have any import path that reaches the event registry, except the one enrichment step (`enrichment.py`) where labels enter (§3.2, §6.6), and that module's score-field half reads no event. Pytest tests enforce all of it; do not work around it.
+- **Synthetic data comes first.** All new analysis code is exercised on synthetic data before it reads the archive. GCP's own pseudorandom dataset no longer exists, so §6.8.1's pseudorandom control ran on a clone the project builds by GCP's published construction (`gcpsig.controls.pseudorandom_clone`; `docs/amendments.md` 2026-11-10, fifth entry).
 
-## Phase structure (work proceeds in order)
+## Phase structure
 
-| Phase | Module | Gate to next |
-|-------|--------|--------------|
-| 1. Acquisition & QA | `gcpsig.acquisition` | Reproduce GCP's published Stouffer Z = 7.31 on cleaned data |
-| 2. Path construction | `gcpsig.paths` | Brownian level-1 & level-2 signature checks match analytical reference |
-| 3. Supervised tests A–E | `gcpsig.supervised` | Phase 6 sig-MMD calibration passes on synthetic |
-| 4. Unsupervised anomaly scan | `gcpsig.anomaly` | Phase 6 anomaly-scan calibration (block bootstrap) passes |
-| 5. Cross-egg network correlation | `gcpsig.network` | Phase 6 matrix-level MMD calibration passes |
-| 6. Controls & validation | `gcpsig.controls` | Runs first on synthetic; gates all real-data analyses |
+| Phase | Module | Gate | What happened |
+|-------|--------|------|---------------|
+| 1. Acquisition & QA | `gcpsig.acquisition` | §11's two checks: GCP's published event values compose to its published Z = 7.31, and the pipeline matches them within 0.05 | Check 1 passed. **Check 2 failed** on 2026-12-26, and the study went on with the failure disclosed (`docs/amendments.md` 2026-12-27, second entry) |
+| 2. Path construction | `gcpsig.paths` | Brownian level-1 and level-2 signature checks match the analytical reference | Passed; the checks are in the test suite |
+| 3. Supervised tests A–D (E was removed, §6.5) | `gcpsig.supervised` | Phase 6's sig-MMD controls pass | Passed; suggestive null |
+| 4. Unsupervised anomaly scan | `gcpsig.anomaly` | §6.8.5's enrichment control passes | Passed; enriched |
+| 5. Cross-egg network correlation | `gcpsig.network` | Phase 6's controls of the joint test pass | §6.8.2's Phase-5 arm **failed**, so the phase is exploratory; clean-rejection zone |
+| 6. Controls & validation | `gcpsig.controls` | Ran first, and gated all real-data analyses | Finished before any main-set file was read, except the scan of the main set's pseudorandom clone, which gates nothing (§6.8.5) |
 
-Per proposal §7.5, a phase that fails its calibration is either demoted to exploratory supplementary analysis or amended via the pre-registration amendment process. Both paths are documented; neither is silently skipped.
+A phase that failed its calibration was demoted to exploratory or amended, by the map in the pre-registration's §10. Both paths are documented; neither is silently skipped. The tests of other explanations (§6.9) are in `gcpsig.alternatives`.
 
 ## Test specification (locked in pre-registration)
 
-The primary test statistic is the **truncated signature MMD with permutation calibration**:
+The primary test is the **truncated signature MMD with permutation calibration** (§6.1; Appendix A has every value):
 
-1. Compute the truncated signature S^{≤L}(X) for each path X at depths **L ∈ {4, 5, 6}**.
-2. Apply φ-scaling to the truncated signature: weight signature level n by φ_n. The scaling parameter c is selected from a synthetic-injection calibration grid **c ∈ {0.25, 0.5, 1.0, 1.5, 2.0, 3.0}** at §9 calibration, on synthetic data at the main set's size (§6.8.7's synthetic main-set replication, which reads no archive file), prior to any real-archive analysis. The selected c is locked into `configs/registered.yaml` before unblinding.
+1. A window's feature is its §5.1 sub-path expected signature: the mean truncated signature over its complete 3-second sub-paths, at depths **L ∈ {4, 5, 6}**.
+2. φ-scaling weights signature level n by cⁿ. The scaling parameter was selected at §9 calibration, on synthetic data at the main set's size, from the grid **c ∈ {0.25, 0.5, 1.0, 1.5, 2.0, 3.0}**. The locked value is **c = 0.5**.
 
-   > *History (2026-08-12):* this line read `c ∈ {1.0, 1.5, 2.0, 3.0}` — the **pre-amendment** grid — for a month after `docs/amendments.md` (2026-07-11) extended it below 1. The extension is not cosmetic: under the sub-path construction the informative coordinates sit at levels 2/4, and mild down-weighting of the top levels measurably recovers pooled power (0.40 → 0.80 at τ_s = 5). The code has always agreed with the amendment — `LOCKED_PHI_C_GRID` in `paths/signature.py:72`, `PHI_C_GRID` in `study2/gdelt/sweep/phi.py:104`, both pinned by `tests/paths/test_phi_c_grid.py`. Only this file was stale, and that staleness had already caused one real failure: Study 2's grid was once silently copied from these superseded values and, in the project's own words, "failed confidently, not loudly". A binding document that disagrees with its own amendment is a defect with a track record — see `docs/test_provenance_audit.md` §5.
-   >
-   > *History (2026-11-21):* this line read "on the tuning set". Since the anchor amendment of 2026-07-10, c and the §9.2 threshold have been calibrated on synthetic data at the main set's size and fitted to no archive data. The tuning set's files are read by the null controls of §6.8.1 and §6.8.2, and §9.4's battery calibration moved off it to synthetic data at the main set's geometry the same day (`docs/amendments.md` 2026-11-21, first and second entries).
-3. MMD test statistic: standard unbiased estimator on the φ-weighted truncated signature as a finite-dimensional feature vector. Both linear and RBF (σ from median heuristic) inner-product kernels are computed; the linear-kernel result is the headline, the RBF result is the robustness check.
-4. Null calibration: **B = 10,000 permutations**.
-5. Level-by-level decomposition (Test B) is computed at the same truncation depths and reports the relative MMD² contribution from each level n ∈ {1, ..., L}.
-6. The **L = 5** result is the headline; L = 4 and L = 6 are reported as robustness checks.
-
-Reporting all three depths addresses the reviewer concern that the result depends on a specific truncation choice.
+   > *History:* this file carried the grid without its values below 1 for a month after the amendment of 2026-07-11 added them, and that staleness caused one real failure (`docs/test_provenance_audit.md` §5). A document that disagrees with its own amendment is a defect with a track record here. The code's grid is `LOCKED_PHI_C_GRID` in `gcpsig.paths.signature`.
+3. The statistic is the standard unbiased MMD² estimator on the φ-weighted features. The linear kernel is the headline; RBF (σ from the median heuristic) is the robustness check.
+4. The null is calibrated with **B = 10,000 permutations**.
+5. The headline is **L = 5, T = 900 s, linear kernel**. The other 23 combinations of window, depth and kernel are reported and decide nothing.
+6. Test A's p combines two window rules, the central 900 s and the whole registered period: twice the smaller of the two p-values.
+7. Test B splits the same statistic by signature level and reports each level's part.
 
 ## Library hierarchy
-
-> **Scope:** this hierarchy is **Study 1's** (iisignature-primary, truncated). **Study 2** follows `proposal_study2.tex` §Compute — signatures are precomputed once on the **GPU (pySigLib / CUDA)** and reused across the sweep, so the GPU signature libraries listed as "optional/supplementary" below are **first-class for Study 2**.
 
 | Library | Role |
 |---------|------|
@@ -84,7 +90,7 @@ Reporting all three depths addresses the reviewer concern that the result depend
 | **Matplotlib / seaborn** | Visualization. |
 | **pytest** | Test framework. |
 
-Optional — install only if extending to a supplementary analysis later:
+Optional, and used by nothing in the registered analysis:
 
 | Library | Role |
 |---------|------|
@@ -99,18 +105,17 @@ Optional — install only if extending to a supplementary analysis later:
 - **Time-reversal:** signatures of reversed paths satisfy a known sign / permutation relation. Tested on synthetic.
 - **Shuffle product identity:** S^I(X) · S^J(X) = Σ_{K ∈ I ⧢ J} S^K(X). Tested as an algebraic invariant.
 
-A cross-library check runs in CI as a **secondary** guard — `tests/paths/test_cross_library.py`, installed via the `crosslib` extra and its own CI job. iisignature is the reference where the two disagree. It is secondary because two libraries implementing the same recursion can share a misreading of a convention, so agreement alone would confirm nothing; the identities above remain the primary validation. What it does cover is the one hazard they cannot see: **Study 1 computes `d = 4, L = 5` signatures on the CPU via iisignature and Study 2 computes the same frozen configuration on the GPU via pySigLib**, so a word-ordering or level-0 disagreement would silently split the two studies. The check is guarded against becoming vacuous — a `TestCheckHasPower` case fails if the tolerance is widened enough to stop catching a reordering.
-
-> *History (2026-08-04):* this line previously claimed such a check ran in CI. It never did — no comparison test existed and there was no CI at all. Both are now true; the sentence was made accurate before it was made true again.
+A cross-library check, `tests/paths/test_cross_library.py`, is a **secondary** guard, installed via the `crosslib` extra. iisignature is the reference where the two disagree. It is secondary because two libraries implementing the same recursion can share a misreading of a convention, so agreement alone would confirm nothing. It does cover one hazard the identities cannot see: Study 2 computes the same `d = 4, L = 5` signatures via pySigLib, so a word-ordering or level-0 disagreement would silently split the two studies.
 
 ## Code conventions
 
-- **Python 3.11+.** The floor was 3.10 until 2026-08-04, when CI's advisory job showed the claim was false: `ProcessPoolExecutor(max_tasks_per_child=…)` in the staged reducer is 3.11-only and fails 16 tests on 3.10, while three `type: ignore[call-overload]` comments had been silencing the same fact for mypy. Raising the floor changed no installed version. Study 1's locked method (truncated sig-MMD via iisignature) runs on CPU; Study 2 uses GPU at scale (`proposal_study2.tex` §Compute). Compute is provisioned for accuracy, not constrained to any target machine.
-- **Type hints everywhere;** `mypy --strict` in CI.
+- **Python 3.11 or 3.12.** Never pass `max_tasks_per_child` to a `ProcessPoolExecutor`: on 3.11 the pool hangs once each worker has done that many tasks. Start the pool once and do not recycle its workers.
+- **Type hints everywhere;** `mypy --strict` over `src` and `tests`.
+- **CI is started by hand** (`.github/workflows/gates.yml`, since 2026-12-06). The merge gate is the full suite on Vanda (`scripts/hpc/gate/vanda_gate.sh`).
 - **Formatting:** `ruff format` and `ruff check --fix`. No exceptions.
 - **Docstrings:** NumPy style. Functions implementing a published method include a `References` section citing the source (e.g. Chevyrev & Oberhauser 2022 in the MMD module, Alden et al. 2025 for φ-scaling, Morrill et al. 2021 for lead-lag).
 - **Tests** mirror the `src/gcpsig/` layout. Every public function has a smoke test; every signature/MMD function has a numerical correctness test against an analytical reference or a mathematical identity. **Read `docs/testing_instructions.md` before writing tests** — it is the distilled pitfall list from the 2026-08 audit, and every rule in it names the incident that earned it. The short version: name your oracle before you write the assertion, make sure the test's *name* has an assertion that makes it true, never let a test's reference computation read the output it is checking, and **test every guard through its real entry point, not just the validator directly** — mutate the *call site* to check, because a guard nothing calls is decoration and a green suite cannot tell the difference (§2.5; it happened twice in one review round). And a pattern that scans a real document must be exercised **against that document**, not against the single-line fixture you wrote in the shape the pattern expects — §2.8, also twice, also on the same file.
-- **An exception's type is behaviour; its message text is not.** Assert the type — a caller can branch on it, and a guard that raises the wrong class is a real defect. Do not assert message wording with `pytest.raises(..., match=...)` merely to close a mutant: that pins prose and turns every clarifying reword into a failure. Three independent reviewers converged on this line during the 2026-08 mutation audit before it was written down (`docs/test_provenance_audit.md` §11.4). It has a cost worth naming: our diagnostics are usually far better than a mutant's, and this rule declines to defend that in tests. If a message genuinely carries contract — a value a caller *parses*, not prose a human reads — promote it to a typed field rather than pinning the string.
+- **An exception's type is behaviour; its message text is not.** Assert the type — a caller can branch on it, and a guard that raises the wrong class is a real defect. Do not assert message wording with `pytest.raises(..., match=...)` merely to close a mutant: that pins prose and turns every clarifying reword into a failure. (`docs/test_provenance_audit.md` §11.4.) If a message genuinely carries contract — a value a caller *parses*, not prose a human reads — promote it to a typed field rather than pinning the string.
 - **One reproducibility seed.** `gcpsig.config.RNG_SEED` is the single source of truth. All randomness — permutation tests, train/test splits, window sampling, anomaly-scan bootstrap — flows through it. The one exception, by the owner's decision (amendment 2026-10-08): a dated measurement recorded in `docs/*_diagnostics.md` carries its own seed, fixed in code before any replicate and recorded with the result.
 - **Hyperparameters belong in `configs/`,** never inline. Code reads `configs/registered.yaml` at runtime.
 
@@ -119,118 +124,132 @@ A cross-library check runs in CI as a **secondary** guard — `tests/paths/test_
 | Concern | Location |
 |---------|----------|
 | Reusable analysis logic | `src/gcpsig/<phase>/` |
-| Exploration & figures | `notebooks/` — never reusable logic |
+| Programs that run a step | `scripts/`; their cluster jobs in `scripts/hpc/` |
 | Locked hyperparameters | `configs/registered.yaml` |
-| Exploratory hyperparameters | `configs/exploratory.yaml` (gitignored) |
 | Synthetic / control data generation | `src/gcpsig/controls/` |
-| Pre-registration documents | `docs/pre_registration.md`, `docs/amendments.md`, `docs/preregistration_design_notes.md` |
-| Test fixtures | `tests/fixtures/` — small synthetic arrays only, with **one named exception** (below) |
-
-When notebook code starts being reused, refactor it into `src/gcpsig/` before the next merge. Notebook code does not become library code by copy-paste.
+| Protocol and its changes | `docs/pre_registration.md`, `docs/amendments.md` |
+| Results | `docs/main_set_results.md`, dated entries, newest last |
+| A measurement that steered a decision | a dated entry in `docs/<area>_diagnostics.md` |
+| Archive files and run records | `data/` and `results/`, never committed; the run's records are in the figshare record (`README.md`) |
+| Test fixtures | `tests/fixtures/`: small synthetic arrays only, with **one named exception** (below) |
 
 ### The one real-data fixture
 
-`tests/fixtures/basketdata-1998-08-21.csv` **is genuine GCP archive data** — 2.3 MB, 86,409 rows, real 1998-08-21 timestamps, four eggs reporting. It has been in the repository since the initial scaffold (`aac943c`, 2026-05-04) and is read by `tests/conftest.py`, the Phase-1 parser/pipeline tests, and the pseudorandom clone generator's tests (`tests/controls/test_pseudorandom_clone.py`, since 2026-11-11; what the generator takes from the file is recorded in `docs/freeze_provenance.md` §3).
+`tests/fixtures/basketdata-1998-08-21.csv` **is genuine GCP archive data**: 2.3 MB, 86,409 rows, real 1998-08-21 timestamps, four eggs reporting. It has been in the repository since the initial scaffold (`0f5f5cce`, 2026-05-04) and is read by `tests/conftest.py`, the Phase-1 parser/pipeline tests, and the pseudorandom clone generator's tests (`tests/controls/test_pseudorandom_clone.py`; what the generator takes from the file is recorded in `docs/freeze_provenance.md` §3).
 
-It is kept, deliberately, because **the thing it validates cannot be validated synthetically**: it checks the parser against the real CSV format documented at `global-mind.org/basket_CSV_v2.html`. A synthetic equivalent would be generated by our own understanding of that format, so it could only ever confirm that the parser agrees with the writer — it could not catch a format we had misread. That is the one job real bytes do here.
+It is kept, deliberately, because **the thing it validates cannot be validated synthetically**: it checks the parser against the real CSV format documented at `global-mind.org/basket_CSV_v2.html`. A synthetic equivalent would be generated by our own understanding of that format, so it could only ever confirm that the parser agrees with the writer; it could not catch a format we had misread.
 
-Why it does not compromise the pre-registration claims (argued in full, with its limits, in `docs/freeze_provenance.md` §3 — read that before making any blinding claim in a write-up):
-
-- **Study 2 is untouched.** Its analysed span is 2015-02-19 → 2026-04-03; a 1998 file lies outside it entirely and contributes no bin, no signature, no RNG value.
-- **For Study 1 it is one day in roughly ten thousand**, used for format validation. It cannot indicate where an effect sits, and the Phase-1 gate it serves — reproducing the published Stouffer Z = 7.31 — is a whole-archive check that no single day could satisfy.
+It does not compromise the pre-registration claims. It is one day in several thousand, it lies outside the main set (2000 to 2015), and it cannot indicate where an effect sits. `docs/freeze_provenance.md` §3 argues this in full, with its limits; read that before making any blinding claim in a write-up.
 
 The scope is exactly this file. Any *other* real GCP data stays out of the repository, and extending the exception requires the same treatment this one got: named, justified in writing, and reconciled across `CLAUDE.md` and `docs/freeze_provenance.md` together.
 
-`configs/rotten_eggs_source.txt` is not a second exception. It is GCP's published error list, egg IDs and date ranges with no trial value in it, the same class of document as the event registry's override table; `docs/freeze_provenance.md` §3 records it (2026-11-05).
+`configs/rotten_eggs_source.txt` is not a second exception. It is GCP's published error list, egg IDs and date ranges with no trial value in it (`docs/freeze_provenance.md` §3).
 
 ## Do-not list
 
-- **Do not** modify pre-registered hyperparameters in `configs/registered.yaml` without an amendment entry.
-- **Do not** let a decision cut move as a side effect of the measurement that exercised it. §9 calibration is licensed to *set* the §7.6 level-share cuts and the §9.1 gates on synthetic injections — and that same licence is the one that could be abused. In the log, a cut that moved because a run made its margin uncomfortable is indistinguishable from a cut chosen after seeing the answer; the diff cannot show motive. **Measuring a cut and re-cutting it are two acts**, and the second is separately dated and argued in `docs/amendments.md`. When a margin does look wrong, **diagnose the mechanism before moving the number** — the fix often is not the number. Refused on this basis twice, both disclosed and left as decisions of their own: §9.1's Type-I sitting at exactly 0.0500, passing `≤ 0.05` by one rejection in 2,000 (2026-08-24 — the permutation test is super-uniform, so replicates cannot resolve it and it sits on the boundary by construction); and §7.6's correlational level-5 share crossing its own ≲ 0.15 conjunct in the tail (2026-08-26). **That second one is the worked example of why the rule pays.** Shares are a ratio, so the crossing could have been a near-zero *denominator*; the plausible fix was a guard on the total. The diagnosis (2026-09-01, job 994645) settled it the other way — Spearman(total, share) = **+0.272**, where the denominator story predicts a strong *negative*, against **+0.779** for the numerator — so the guard would have been the wrong fix, adopted confidently. The same run showed the cut as written costs 2% abstention and **zero** misclassification in 800 replicates, and that widening level 5 buys the same 99.25% at ≲ 0.20 as at ≲ 0.30, because the residual failures are on the *other* conjunct. Diagnosing first changed the answer, not just the paperwork.
+- **Do not** change `configs/registered.yaml` without an amendment entry that names it. `tests/audit/test_post_lock_freeze.py` and the jobs check this.
+- **Do not** let a decision cut move as a side effect of the measurement that exercised it. **Measuring a cut and re-cutting it are two acts**, and the second is separately dated and argued in `docs/amendments.md`. In the log, a cut that moved because a run made its margin uncomfortable cannot be told from a cut chosen after seeing the answer. When a margin looks wrong, **diagnose the mechanism before moving the number**; the fix often is not the number. The worked example is §7.6's level-5 share (`docs/phase6_diagnostics.md` 2026-09-01), where the diagnosis ruled out the fix that had looked plausible.
 - **Do not** import event labels into `src/gcpsig/anomaly/` modules other than the enrichment step (`enrichment.py`), nor into its score-field half. The blinding tests will fail; the analysis is invalidated.
-- **Do not** use B < 10,000 for any pre-registered permutation test. (B = 1,000 is fine in unit tests; mark the test accordingly.) An exact enumeration of a complete finite null group satisfies the rule — it has no resampling error for B to bound (`docs/amendments.md` 2026-09-25, fifth entry: Phase 4's 5,478 whole-day shifts).
-- **Do not** commit raw GCP data, processed parquet files, results, or any contents of `data/` or `results/` — with the **single, closed** exception of `tests/fixtures/basketdata-1998-08-21.csv` (see "The one real-data fixture" below). Do not add a second one; a carve-out that grows is not a carve-out.
-- **Do not** run Phases 3–5 on the real archive before Phase 6 calibration on the pseudorandom control (§6.8.1, on the project's clone) passes.
+- **Do not** use B < 10,000 for any pre-registered permutation test. (B = 1,000 is fine in unit tests; mark the test accordingly.) An exact enumeration of a complete finite null group satisfies the rule, since it has no resampling error for B to bound: Phase 4 enumerates its 834 whole-week shifts (§6.6).
+- **Do not** commit raw GCP data, processed parquet files, results, or any contents of `data/` or `results/`, with the **single, closed** exception of `tests/fixtures/basketdata-1998-08-21.csv`. Do not add a second one; a carve-out that grows is not a carve-out.
+- **Do not** run code on the real archive that the pre-registration does not specify, unless the owner has agreed to it as post hoc work.
 - **Do not** silently change a function's signature or output shape without updating the corresponding test.
-- **Do not** silently swap **Study 1's** locked signature backend — its pre-registered test spec is truncated-signature MMD via iisignature; a GPU/PDE-kernel variant lives in a clearly marked separate supplementary module and is reported separately. **Study 2 is GPU-provisioned by design** (`proposal_study2.tex` §Compute) — GPU/CUDA signature computation (e.g. pySigLib) is first-class there, not supplementary.
-- **Do not** add new dependencies without updating `pyproject.toml` and noting the rationale in the PR description.
-- **Do not** edit a `docs/*.tex` without rebuilding its `.pdf` in the same commit and refreshing the reading copy in `Downloads/files` (see "Building the LaTeX documents"). Both committed proposal PDFs went stale exactly this way. Likewise, do not commit an edit to `docs/pre_registration.md` or `docs/amendments.md` without refreshing its reading copy there.
+- **Do not** silently swap the locked signature backend. The pre-registered test is truncated-signature MMD via iisignature; any other variant lives in a clearly marked separate module and is reported separately.
+- **Do not** add new dependencies without updating `pyproject.toml` and `uv.lock` and noting the rationale in the PR description.
+- **Do not** edit a `docs/*.tex` without rebuilding its `.pdf` in the same commit and refreshing the reading copy (see "Building the LaTeX documents"). Likewise for an edit to `docs/pre_registration.md` or `docs/amendments.md` and its reading copy.
 
 ## Working with this codebase
 
 When asked to implement something:
 
 1. Locate the relevant phase. Nearly every task maps to one of the six phases above.
-2. Check `configs/registered.yaml` for any pre-registered parameters constraining the implementation.
-3. Write tests against synthetic / pseudorandom data **first**.
+2. Check whether the file is frozen ("Where the study stands"), and the pre-registration's Appendix A for any parameter constraining the implementation.
+3. Write tests against synthetic data **first**.
 4. Validate signature outputs against a mathematical identity (Chen, shuffle, time-reversal) or an analytical reference (Brownian).
-5. Reference the proposal section in the docstring (e.g. `# Implements §5.1 Phase 3 Test A — truncated sig-MMD primary test`).
+5. Reference the protocol section in the docstring (e.g. `# Implements §6.1 Test A — truncated sig-MMD primary test`).
 
 When debugging:
 
 - Numerical mismatches between signature implementations → trust iisignature unless there's a specific documented reason not to.
-- Permutation test giving non-uniform p-values under the null → this is a **calibration failure**, triggers proposal §7.5 contingencies, and goes in `docs/amendments.md`.
+- Permutation test giving non-uniform p-values under the null → this is a **calibration failure**, triggers the pre-registration's §10 contingencies, and goes in `docs/amendments.md`.
 - Slow signature computation → check whether the path is over-resolved. The proposal already specifies downsampling; revisit `gcpsig.paths` resolution rather than reaching for a faster library.
 - Memory pressure on the anomaly scan → stream signatures rather than holding the full feature matrix in memory; do not switch libraries.
 
 ## Common recipes
 
-> **Status (pre-lock):** the `just` recipes and `configs/registered.yaml` below describe the intended §9-lock-time single-command reproduction interface. The `justfile` and `registered.yaml` are materialised at the §9 calibration, after OSF registration (`registered.yaml` is the calibration commit K), and are **not present pre-lock** — treat this block as the target interface, not a description of what runs today.
-
 ```bash
-# Reproduce GCP's published Stouffer Z = 7.31 (Phase 1 sanity check)
-just reproduce-z
+# Install the pinned environment
+uv sync --locked --extra dev
 
-# Run the Phase 6 calibration suite on synthetic + pseudorandom data
-just calibrate
+# Tests: name the part you touched; the full suite is large
+uv run pytest tests/paths
+uv run pytest -m "blinding or quarantine"
 
-# Phase 3 supervised tests under the locked config
-just phase3 --config configs/registered.yaml
+# Format, lint, types
+uv run ruff format --check . && uv run ruff check . && uv run mypy src tests
 
-# Phase 4 unsupervised anomaly scan (blinded)
-just phase4
-
-# Phase 5 cross-egg network correlation
-just phase5
-
-# Full single-command reproduction (final deliverable per proposal §9)
-just reproduce-all
+# What a step's program takes
+uv run python scripts/study1_phase1_run.py --help
 ```
 
-These Study-1 recipes run on a single machine; total wall-clock for `just reproduce-all` is on the order of hours to a small number of days. Study 2's pipeline runs at scale on institutional cluster + GPU (`proposal_study2.tex` §Compute) and has its own reproduction interface.
+The main-set analysis ran these programs, in about this order (the clone's scan came before §11's second check, as the Lock-in clause requires):
+
+| Step | Program in `scripts/` | Job in `scripts/hpc/` |
+|------|-----------------------|-----------------------|
+| Fetch the archive | `study1_phase1_run.py fetch` | none; run on a login node |
+| Build the pseudorandom clone | `study1_phase4_run.py` | `phase4/study1_phase4_run.pbs` |
+| Clean, then §11's two checks | `study1_phase1_run.py` | `phase1/study1_phase1_run.pbs` |
+| §11's three conditions for going on | `study1_failure_disclosed_release.py` | none; the jobs after it check its record |
+| Era check (§7.8-D2) | `study1_era_check.py` | `lockin/study1_era_check.pbs` |
+| Tests A to D | `study1_phase3_run.py` | `phase3/study1_phase3_run.pbs` |
+| Anomaly scan, the clone's first | `study1_phase4_run.py`, `study1_phase4_arms.py` | `phase4/` |
+| Network correlation | `study1_phase5_run.py` | `phase5/study1_phase5_run.pbs` |
+| Other explanations (§6.9) | `study1_battery_run.py` | `battery/study1_battery_run.pbs` |
+| Supplementary analyses | `study1_supplementaries_run.py` | `supplementaries/study1_supplementaries_run.pbs` |
+| The final report | `study1_outcome.py` | none |
+
+The header of each job file gives its steps, inputs and memory. The final report can be composed again without the archive, from the public records (`README.md`, "Checking the result").
+
+**There is no `justfile`.** §11 promised a single command, `just reproduce-all`, and it was never written. Say so wherever reproduction is described.
 
 ## Building the LaTeX documents
 
-`docs/proposal_v2.tex`, `docs/proposal_study2.tex` and `docs/route_c_report.tex` are built **locally**, with `latexmk -pdf`. Do not hand-copy them into Overleaf: that round-trip is what let both committed PDFs fall behind their sources (`proposal_v2.pdf` was missing two recorded amendments; `proposal_study2.pdf` was 30 pages against a 39-page source). Toolchain, package list and the measured Overleaf-equivalence result are in `docs/latex_toolchain_diagnostics.md`.
+`docs/proposal_v2.tex`, `docs/route_c_report.tex`, `docs/review_coverage.tex` and `docs/phase4_overhaul_report.tex` are built **locally**, with `latexmk -pdf`, not in Overleaf. Toolchain and package list are in `docs/latex_toolchain_diagnostics.md`. A document that disagrees with its own source is a defect this project has had before, hence two rules:
 
-Two rules, both because a document that disagrees with its own source is the defect class this project already has a track record with:
-
-1. **Rebuild the PDF in the same commit as the `.tex` edit.** The `.pdf` is tracked; a source change that leaves it stale is not a finished change. Check the final pass is clean — no `??` (unresolved `\ref`) and no `[?]` (unresolved `\cite`) in the built PDF; undefined-reference warnings in *earlier* passes are normal and are resolved by latexmk's rerun.
-2. **Refresh the reading copy.** On the local WSL workstation all four tracked PDFs — both proposals, `route_c_report.pdf` (tracked 2026-08-24, when its superseding addendum made the built copy worth committing) and `review_coverage.pdf` (tracked 2026-08-27; it had been living *only* in the reading directory, untracked and already stale against its own `.tex` — regenerate it when a review round completes, per `docs/review_process.md` §5b) — are mirrored at `C:\Users\ASUS\Downloads\files` (`/mnt/c/Users/ASUS/Downloads/files` from WSL) for reading outside the repo. Any agent that rebuilds a PDF must copy it there in the same session and verify the md5 against the committed blob. A stale reading copy is the same defect as a stale committed PDF, moved one directory over — and it is the copy that actually gets read. Skip only where that path does not exist (e.g. the HPC clone); do not create it there.
-
-   **The two binding Markdown documents are mirrored too:** `docs/pre_registration.md` and `docs/amendments.md` sit in the same directory, and any agent that commits an edit to either must copy it there in the same session and verify the md5 against the committed blob, exactly as for the PDFs. *(Added 2026-09-26 at the project lead's instruction. Both copies had been left at 2026-09-18 while 23 commits amended the protocol under them — every 2026-09-25 entry and both of 2026-09-26's — so the copies being read described a Phase-4 test that no longer existed.)* The other Markdown files in that directory are not under this rule.
+1. **Rebuild the PDF in the same commit as the `.tex` edit.** The `.pdf` is tracked; a source change that leaves it stale is not a finished change. Check the final pass is clean: no `??` (unresolved `\ref`) and no `[?]` (unresolved `\cite`) in the built PDF. Undefined-reference warnings in *earlier* passes are normal.
+2. **Refresh the reading copy.** On the owner's workstation those four PDFs, `docs/pre_registration.md` and `docs/amendments.md` are mirrored at `/mnt/c/Users/ASUS/Downloads/files` for reading outside the repository. After committing a change to one of them, copy it there in the same session and verify the md5 against the committed blob. Skip this only where that path does not exist; do not create it.
 
 ## Reference documents
 
-- `docs/testing_instructions.md` — **read before writing tests.** The pitfall list from the 2026-08 test-provenance audit, each rule tied to the incident and measurement that produced it: assertions that cannot fail, saturated fixtures, guards tested through the validator rather than the path that calls them, self-consistency mistaken for conformance, transcription tests that miss a construction's purpose, goldens that detect change rather than wrongness, and the numerical traps that cost real time here. The largest single finding — a control gating Phases 3–5 whose verdict no test ever read, despite the control separating clean from broken by 562× — is the worked example in §2.1.
-- `docs/test_provenance_audit.md` — the audit itself, and the evidence behind the above: oracle provenance for every test (§2), the mutation campaign and survivor adjudication (§10–11), spec conformance against the cited literature (§12), and two rounds of adversarial bug injection (§13). Read this when you need the measurement; read `testing_instructions.md` when you need the rule.
-- `docs/finding_taxonomy.md` — **read before triaging review findings.** Classifies findings by the one property that decides whether review can end: **the size of the pool they are drawn from.** E1 (protocol) is finite and frozen by pre-registration, so it converges and is countable; E3 (robustness) and E4 (verification) are drawn from the input space and the test suite, so they never will — and neither threatens a reported number. Counting them together is what made five weeks of hardening look like five weeks of discovering the science was broken. The remaining E1 surface is **0 commitment-bearing pre-registration sections: every one is reconciled** (5 until §1.3 and §2–§2.3 were reconciled together on 2026-10-08, with one E1 the owner decided; 8 until §3.2, §3.3 and §3.4 were, the same day, with one; 10 until §5.2 and §5.3 were, the same day, with two; 13 until §4.1, §4.2 and §4.4 were, the same day, with six; 15 until §9.3 and §9.4 were, the same day, with two; 16 until §8 was, the same day, with one; 18 until §13 and the Lock-in clause were, the same day, with one; 20 until §12 and §12.1 were, the same day, with one; 21 until §11 was reconciled the same day, with two E1s the owner decided; 22 until §10 was reconciled the same day, with none; 23 until §7.8 was reconciled on 2026-10-07, with one E1 the owner decided; 24 until §7.5 was reconciled the same day, with none; 25 until §7.1 was reconciled the same day, with one E1 the owner decided; 26 until §6.5 was reconciled the same day, with one finding the owner decided; 27 until §6.2 was reconciled the same day, with none; 28 until §6.4 was reconciled the same day, with two E1s the owner decided; 29 until §6.1 was reconciled the same day, with none; 30 until §6.8.7 was reconciled the same day, with one E1 the owner decided; 31 until §6.8 was reconciled the same day, with one; 32 until §6.6 was reconciled the same day, with none; 33 until §7.6 was reconciled on 2026-10-06, with two E1s the owner decided; 43 before §6.9 was reconciled on 2026-09-01, and 30 before an audit found that count 43% too low), pinned by `E1_SURFACE_CEILING` and CI-gated so it only shrinks. **It went 33 → 35, then 35 → 34, then 34 → 33 across 2026-09-08.** The first move is a third correction to the count rather than protocol growth: the classification universe was *numbered* headings, so `## Appendix A — Locked Hyperparameter Table` (40+ pre-committed values, and the table an implementer actually transcribes) and `## Lock-in clause` sat outside the denominator entirely — neither classifiable nor countable, while a future `## 14.` would have failed loudly. Raising the ceiling costs an argument by design; the argument is in the registry's `e1_surface` block. The second move is *work*: Appendix A was reconciled row by row the same day, all 72 rows against the sections they cite, and the 72nd found an amendment cascade that had stopped three sections short (`docs/amendments.md` 2026-09-08). Measured trend: E1 per round **4 → 1 → 1 → 0 → 0 → 1 → 3 → 3**. The trend is not monotone and was never claimed to be: the trailing rounds are the informative ones, because the 1 and the 3 both came from reconciling protocol sections **for the first time** — §6.2/§10, then §6.9's ten — while the zeros were rounds over already-reconciled sections. The trailing **3** is `network/` opening §6.7 — the primary object of a primary phase, which had **zero** registry entries of any status when the round began and finished with seven. Its three E1s are all coverage- or estimator-under-specification: one closed by amendment the same day, two open and deferred to §9. **E1 tracks the burn-down, not the review calendar** (`docs/finding_census_2026-08.md`, `docs/alternatives_review_2026-09-01.md`). Expect ≈0.3 E1 per newly-reconciled section, and expect a round that opens many to score high.
-- `docs/review_process.md` — **read before running a code-review round.** How a round is run and why each rule exists. **Restructured 2026-09-07: no review branches and no generic `/code-review max` pass. Restructured again 2026-12-07, at the owner's request: lenses run in two parallel waves** — wave 1's six lenses together on a frozen commit S0, then, after their fixes merge, fix-review (`review-fix-diff`, reading the round's own fix diff) and test-vacuity, then the line-by-line lens last. Up to three disjoint surfaces are open at once, with **at most 12 agents in all** (owner, 2026-12-07). The orchestrator re-runs every E1 and every `number` or `verdict` finding; a verifier agent reproduces `record` findings; `none`-stake findings are logged, not chased. Serial order's four reasons are kept in that document, each beside what now does its job. A round is an explicit file list at a named commit on `main`, budgeted at ~3,000–3,500 lines. Also: which agents fire on which precondition (`.claude/agents/review-*.md`, computed *before* spending anything — two of the eight did not fire on `audit/`); the `[M]`/`[V]`/`[A]` verification tiers; the mandatory `Dependents checked:` field on any finding proposing a deletion, which is the shape both wrong findings of the 2026-08 round shared; and the standing blind spots (the ungated ledgers, and the 8 unreconciled pre-registration sections, none of which carries a commitment).
-- `docs/commitment_registry.yaml` — every pre-committed protocol item mapped to the code that implements, exercises and *composes* it. CI-gated by `tests/audit/test_commitment_registry.py`. **Add an entry when a commitment is made, not when it is built**; `absent` entries are the backlog. The gate fails on false claims, never on honest, annotated absence. Its `coverage.section_scope` block is machine-checked too: every numbered pre-registration section must be classified `reconciled` or `unreconciled`, so a section added later cannot silently escape the registry's own scope statement.
-- `docs/optimization_ledger.md` — every performance change to code computing pre-committed quantities, with its **claim class** (byte-identical / ≤ULP / accepted-risk), the evidence, and the *scale* that evidence was gathered at. **Add a row when a performance change lands** — and a row to *Declined* when one is offered and refused, with the number that refused it. A change that provably cannot alter output cannot have been steered toward an answer, but only if that is verified and collected in one place. **Price an optimisation before implementing it** (saving × occurrences × unit cost): this project has no efficiency pressure, so a change that buys cents is not worth any risk to exactness — and check byte-identity of *every* output it touches, not the headline one. **An algebraic identity is not a numerical one:** a reformulation exact in ℝ can lose most of its digits in float64, and `‖a‖² + ‖b‖² − 2⟨a,b⟩` has cost this project twice — a true `0` returned as `+inf` in the Phase-4 hoist, and 1.7e-11 against 6e-15 agreement in the RBF Gram hoist. Derive the claim class from a measurement at production scale, never from the algebra.
-- `docs/freeze_provenance.md` — evidence record for *what was fixed before the outcome data could be seen* (the GCP archive was unavailable from the repository's start to at least 2026-05-22: a 404 on 2026-05-06, then GCP's director's written word. Its daily files were found served again on 2026-11-07, so after 2026-05-22 the record shows the outcome was not read, not that it could not be), its stated limits, and the one disclosed real-data fixture. Read before making any blinding / pre-registration claim in a write-up.
-- `docs/conceptual_model_notes.md` — **interpretive, binding on nothing.** The mental models of what the hypothesis says is happening — currently the project lead's LED-table / collimated-photodetector picture and its paramagnet-versus-ferromagnet reading (2026-09-17) — with each picture's falsifiable predictions and the test that would refute each. It is kept because these discussions were living only in chat transcripts, and because this one produced real protocol work: the sign-flip parity, §7.6's directional rebuild and its persistence conjunct, and §7.8-C2's lag reading all started here. Read it for *why* a rule has the shape it does; read `pre_registration.md` and `amendments.md` for what the rule **is**.
-- `docs/proposal_v2.pdf` — research proposal, binding specification.
-- `docs/pre_registration.md` — pre-registered analytical protocol (OSF mirror).
-- `docs/amendments.md` — log of post-registration changes with date, reason, and modification. **Every entry's "Sections affected" field must either name the binding proposal (`proposal_v2.tex` / `proposal_study2.tex`) explicitly, or state that there is no cascade.** CI-gated by `tests/audit/test_amendment_cascade.py`, which also checks that any `§N.M` an entry attributes to `proposal_v2.tex` exists there, and that any text it quotes from a named section is actually in that section. The rule exists because a 2026-07-08 entry recorded a cascade as discharged while citing the wrong section; the claim stopped anyone looking again for five weeks. Entries predating the rule are pinned in `GRANDFATHERED` — that list only ever shrinks.
+**The study**
 
-  **An amendment has a second cascade, into the *measurements*.** Every entry dated 2026-08-19 or later also carries a **"Measurements affected"** field naming each dated `docs/*_diagnostics.md` entry the change disturbs, with a disposition — `re-run`, `re-measured`, `unaffected`, `superseded`, `unmeasured`, or `basis` — or stating there are none. CI-gated by `tests/audit/test_measurement_cascade.py`, which validates that each date resolves to a real entry in that file, that each measurement carries its own verdict, and that **any dated diagnostics entry cited anywhere in the amendment appears in the field** — prose is where the failure hid. A change to a *construction* silently invalidates every number already recorded under the old one, and those numbers stay on the page reading as current. **`unmeasured` passes, deliberately:** a conclusion whose harness was amended underneath it is neither still-true nor refuted, and a gate accepting only `re-run` and `unaffected` would push you to claim the second when the truth is the fourth. The rule exists because the 2026-08-19 §5.1 amendment disturbed at least three recorded results, named one of them and called it "independent of this entry" — false — and none was re-run for six days. Entries in range whose cascade nobody has analysed are pinned in `PINNED`, each with what is owed written out; that list is the backlog and only ever shrinks.
-- `docs/preregistration_design_notes.md` — pre-lock decision log for `pre_registration.md`: decisions made under uncertainty and reasoning for under-specified points while the protocol is in DRAFT status (pre-OSF-lock). Analogous to `phase{N}_diagnostics.md` for implementation phases. Post-lock changes go to `docs/amendments.md` per §13, not here.
-- GCP raw archive — `https://global-mind.org/extract.html` (GPL-licensed). The project's live host is `global-mind.org`; `noosphere.princeton.edu` is a legacy name that no longer resolves. As of 2026-11-07 the daily files at `data/eggsummary/<year>/basketdata-<date>.csv.gz` are served again: 9,679 days, 33.3 GB, with 429 of 1998-08-01 to 2026-04-03 missing. The wget manifests are gone except 2018's. The old extract form's CGI (`eggdatareq.pl`) answers 500, and a new form, dated 2026-08-02, posts to `eggdatareq.py` (`docs/phase1_diagnostics.md` 2026-11-07, `docs/freeze_provenance.md` §2). **Fetching a day before lock-in is RNG contact**, even for a test.
+- `docs/pre_registration.md`: the protocol, mirrored on OSF. Binding.
+- `docs/amendments.md`: every change to it, with date, reason and modification. An entry's fields are listed in the pre-registration's §13, and tests check them. The ones most often got wrong:
+  - **"Sections affected"** names the binding proposal (`proposal_v2.tex`) or states that there is no cascade; any `§N.M` attributed to the proposal must exist there, and any text quoted from it must be in that section (`tests/audit/test_amendment_cascade.py`).
+  - **"Measurements affected"** names each dated `docs/*_diagnostics.md` entry the change disturbs, with a disposition: `re-run`, `re-measured`, `unaffected`, `superseded`, `unmeasured` or `basis` (`tests/audit/test_measurement_cascade.py`). A change to a construction invalidates numbers already recorded under the old one, and they stay on the page reading as current. `unmeasured` passes deliberately, so that nobody has to claim `unaffected` when the truth is that nobody looked.
+  - **After lock-in,** "What the unamended protocol would have produced".
+- `docs/main_set_results.md`: the results. The registered ones come first, and the post hoc ones are kept apart.
+- `docs/proposal_v2.pdf`: the research proposal. Binding, below the pre-registration.
+- `docs/freeze_provenance.md`: evidence for what was fixed before the outcome data could be seen, and its limits. **Read before making any blinding or pre-registration claim in a write-up.**
+- `docs/commitment_registry.yaml`: every pre-committed protocol item mapped to the code that implements, exercises and composes it, gated by `tests/audit/test_commitment_registry.py`. Add an entry when a commitment is made, not when it is built. The gate fails on false claims, never on honest, annotated absence.
+- `docs/preregistration_design_notes.md`: the decision log from before registration. Later changes go to `docs/amendments.md`.
+- `docs/conceptual_model_notes.md`: **interpretive, binding on nothing.** The mental pictures behind some of the rules, each with the predictions that would refute it. Read it for *why* a rule has its shape; read the protocol for what the rule **is**.
+
+**Working on the code**
+
+- `docs/testing_instructions.md`: **read before writing tests.** The pitfall list from the 2026-08 audit, each rule tied to the incident that produced it.
+- `docs/test_provenance_audit.md`: the audit itself, with the measurements behind those rules.
+- `docs/review_process.md`: **read before running a code-review round.** How a round is run and why. The roster in force is its section "Reduced roster (owner, 2026-12-08)"; the lenses are in `.claude/agents/review-*.md`.
+- `docs/finding_taxonomy.md`: **read before triaging review findings.** It sorts them by the size of the pool they come from. Protocol findings (E1) come from a finite one, and every commitment-bearing section of the pre-registration has been reconciled with the code (`E1_SURFACE_CEILING` = 0). Robustness (E3) and test (E4) findings never run out, and neither threatens a reported number.
+- `docs/optimization_ledger.md`: every performance change to code computing pre-committed quantities, with its claim class (byte-identical, ≤ULP or accepted-risk) and the evidence. Add a row when one lands, and one under *Declined* when one is refused. Derive the class from a measurement at production scale, never from the algebra: a reformulation exact in ℝ can lose most of its digits in float64, and `‖a‖² + ‖b‖² − 2⟨a,b⟩` has done so here twice.
+
+**The archive**
+
+- GCP's daily files are at `https://global-mind.org/data/eggsummary/<year>/basketdata-<date>.csv.gz`, under the GPL. `noosphere.princeton.edu` is a legacy name that no longer resolves. The days GCP does not serve are in `docs/archive_days_not_held.csv`; §4.1 leaves out two more. Before lock-in, fetching a day counted as contact with the outcome data, even for a test; several programs' headers still say so.
 
 ## Project values
 
-**The one value that overrides any individual result is the accuracy and robustness of the result** — the most defensible answer the data and method support. Provision whatever compute NUS can supply to reach it; never trade it down for portability, convenience, or a smaller machine. There is no laptop-reproducibility goal, in either study.
+**The one value that overrides any individual result is the accuracy and robustness of the result** — the most defensible answer the data and method support. Provision whatever compute NUS can supply to reach it; never trade it down for portability, convenience, or a smaller machine. There is no laptop-reproducibility goal.
 
 Two integrity rules keep that honest, and are non-negotiable:
 

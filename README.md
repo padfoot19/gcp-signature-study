@@ -15,28 +15,36 @@ The registered analysis has been run. The protocol was registered on OSF on 2026
 **The outcome is a mixed pattern. It neither confirms nor refutes GCP's claim.**
 
 **Read this beside every result.** The check that this code reproduces GCP's published result
-**failed**. Over the same 445 events its composite Z is 6.932 and that of GCP's published values is
-7.126, with a limit of 0.05. The cause is not known. The decision to go on with the failure disclosed
-was made after the failure and before any result below existed. The results are of the archive as GCP
-served it in December 2026.
+**failed** on 2026-12-26.
 
-| Test | p | Registered reading |
-|---|---|---|
-| Test A, the primary test: event windows against matched windows | 0.773 | clean null |
-| Test B, by signature level | 0.201 | clean null |
-| Test C, a classifier | 0.067 | indeterminate |
-| Tests A to C combined | | suggestive null |
-| The scan that never sees the events | 0.0048, against 0.01 | enriched: unusual periods fall on events more often than chance gives |
-| Correlations between generators, exploratory | 0.0004 | rejects |
+- Over the same 445 events its composite Z is 6.932 and that of GCP's published values is 7.126, with a
+  limit of 0.05. Of the difference of -0.194, the years 1998-1999 make -0.150, 2000-2005 +0.146,
+  2006-2009 -0.027 and 2010-2015 -0.162.
+- Three tests to explain the failure were written after it. The first was met and the other two were
+  not. No fault was found in this code, and the cause is not known.
+- The decision to go on with the failure disclosed was made after those two tests had failed as well,
+  and before any result below existed.
+- The results are of the archive as GCP served it in December 2026.
 
+| Test | p, as registered | p, without out-of-bound trials | Registered reading |
+|---|---|---|---|
+| Test A, the primary test: event windows against matched windows | 0.773 | 0.0092 | clean null |
+| Test B, by signature level | 0.201 | 0.0093 | clean null |
+| Test C, a classifier | 0.067 | 0.120 | indeterminate |
+| Tests A to C combined | | | suggestive null |
+| The scan that never sees the events (limit 0.01) | 0.0048 | 0.0024 | enriched: unusual periods fall on events more often than chance gives |
+| Correlations between generators, exploratory | 0.0004 | 0.0004 | rejects |
+
+- **Out-of-bound trials** are trial sums of 55 or less, or 145 or more, where 100 is expected. A working
+  device practically never gives one, so nearly all of them are faults. The protocol fixed in advance
+  that the main analysis keeps them and that a side analysis leaves them out. **The side analysis decides
+  nothing.** By the protocol, its values for Tests A and B are not rejections and not evidence for the
+  hypothesis. The registered readings are those of the first column of p-values.
 - **The scan.** The protocol reads its result, beside a null in Test A, as structure of the archive that
   Test A's matching removes. It is also consistent with GCP's hypothesis and, equally, with an effect
   of the experimenters' own choices. This design cannot tell those two apart.
 - **The correlation test** is exploratory because it failed one of its two control runs before the main
   set was read (p = 0.0201, against a limit of 0.025).
-- **Faulty values.** A registered side analysis leaves out trial values that a working device
-  practically never gives. Test A then has p = 0.0092. By the protocol this is not a rejection and not
-  evidence for the hypothesis.
 
 `docs/main_set_results.md` has the full results. It keeps the analyses made after the results were known
 apart from the registered ones.
