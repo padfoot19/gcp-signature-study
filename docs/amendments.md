@@ -16715,3 +16715,43 @@ The timings on the right are of made-up archives with the main set's days and ev
 **In the same commit (R⁗):** `pre_registration.md` (§11, the Lock-in clause and Appendix A), `proposal_v2.tex` and its PDF, `docs/commitment_registry.yaml` and the third diagnostics entry above. `configs/registered.yaml` and `configs/calibration_lock_record.yaml` are removed, and K″ adds them again; `configs/era_freeze.json` is removed, and the freeze commit after K″ adds it again. The header records R⁗ in a commit of its own after it. Reading copies are refreshed and md5-checked.
 
 **Status:** post-registration. It is carried by R⁗ and filed on OSF with it, before the second program reads the whole main set and before any step of Phases 3 to 5. The protocol owner chose on 2026-12-27, after reading the diagnosis's results, that the study goes on with the failure disclosed. No reader other than its author has checked this text. The owner approved it on 2026-12-27.
+
+## 2026-12-29 — the proposal's decision tree: an erratum and a second figure that draws §7.4's routing; three of its references are corrected; no rule changes
+
+**Status of analysis at time of amendment:** the main analysis is complete and its results are read (`docs/main_set_results.md`, 2026-12-28). This entry is written knowing them.
+- **Found by:** preparing the thesis on this study, which was to reprint the figure. The figure was compared with §7.4 and with the registered program, `gcpsig.supervised.outcome`. The references were found wrong on 2026-12-28, when the thesis's own were checked against their sources.
+- **Decided:** by the protocol owner, on 2026-12-29.
+
+**What the unamended protocol would have produced:** the same outcome. The proposal's own governance note of 2026-07-08 says that §7.4 supersedes the tree where they differ. The main set's outcome was assigned by the registered program, which follows §7.4 and reads no figure.
+
+**Sections affected:**
+- `proposal_v2.tex` §8: Figure 1 stays as registered, with one sentence added at the end of its caption. After the governance note, an erratum and Figure 2 are added.
+- `proposal_v2.tex` §7.2: one sentence added after the one that names the decision tree, pointing to Figure 2.
+- `proposal_v2.tex` §2.2 and the list of references: the three references below. The PDF is rebuilt.
+- `pre_registration.md` does not change. Its §7.4 is what the new figure draws. Its §1.1 gives the year 2002 for May and Spottiswoode's report of 2001, as the proposal did, and stays as registered.
+- `proposal_study2.tex` is not affected; this is Study 1.
+
+**Where Figure 1 differs from §7.4.**
+1. **Test A null and Phase 5 rejecting.** The figure ends at Outcome 8 and does not read Phase 4. Where Phase 4 is enriched as well, Outcomes 8 and 13 are both satisfied, and the result is a mixed pattern (amendment 2026-11-13, second entry). **This is the pattern the main set gave.** Read by the figure alone, it would have been named Outcome 8.
+2. **No clean Phase-3 verdict.** The figure sends every such pattern to Outcome 11. §7.4 also gives Outcome 13, Outcome 5 and mixed patterns there, by what Phase 4, Tests B and C and Phase 5 read. And a null Test A with nothing else found is Outcome 2 only if Tests B and C are clean null as well.
+3. **No verdict.** The figure has no branch for a Phase 5, or a genuineness gate, that gives none. On a rejection, §6.8.6 sends a gate without a verdict to §7.5, and §7.4 does the same with a Phase 5 without one where the rejection is localised to correlation. Beside a null Test A, a Phase 5 without a verdict leaves the result to the other outcomes.
+
+The text beside the figure already said that it "is not a complete decision table", which covers part of 2 and all of 3. It does not cover 1.
+
+**Figure 2** draws §7.4's routing. A program that reads no data compared it with `assemble_base_outcome` at `a9ae39b4f14f` on every combination of verdicts the function can receive, 11,448 in all, with §11's reproduction taken as achieved: no difference. The program is `check_outcome_tree.py`, prepared for the study's figshare record.
+
+**The three references**, corrected in place:
+
+| Reference | It read | It reads | Source |
+|---|---|---|---|
+| Alden, Horvath and Issa (2025) | "Alden, Z." | "Alden, A." | arXiv 2506.01718 |
+| Bancel (2017) | pages 94 to 104 | pages 94 to 101 | PubMed 28279629; Crossref |
+| May and Spottiswoode, on 11 September 2001 | 2002, *Journal of Scientific Exploration* | 2001, a technical report of the Laboratories for Fundamental Research | the report GCP serves, which prints no date; its file was created on 29 October 2001 |
+
+The year of the third is corrected where the text cites it as well. No argument rests on any of the three details.
+
+**Why now, and why this way.** The figure is in a public document, and a reader who follows it would name the study's own result wrongly. Replacing it would hide what was registered, so it stays, and the correction stands beside it with its date. A wrong initial, page number or venue holds nothing a reader needs to see kept, so those are corrected in place and quoted here.
+
+**Measurements affected:** none. No measurement reads the figure.
+
+**Status:** post-registration, and after the results. It changes no rule, no value, no code and no result.
