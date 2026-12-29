@@ -55,7 +55,7 @@ apart from the registered ones.
 |---|---|
 | [OSF, 10.17605/OSF.IO/Z8UCJ](https://doi.org/10.17605/OSF.IO/Z8UCJ) | The registration and its eight updates |
 | [Zenodo, 10.5281/zenodo.25566880](https://doi.org/10.5281/zenodo.25566880) | The verdict files of the controls and calibrations |
-| [figshare, 10.6084/m9.figshare.35495002](https://doi.org/10.6084/m9.figshare.35495002) | What changed between the registration commits, and the records of the main analysis (version 3) |
+| [figshare, 10.6084/m9.figshare.35495002](https://doi.org/10.6084/m9.figshare.35495002) | What changed between the registration commits, the records of the main analysis (version 3), and p-values computed after the results were known, which are not registered (version 4) |
 
 The main analysis ran at commit `a9ae39b4f14fe8b8199fe95513db65f563dfd623`. The header of
 `docs/pre_registration.md` lists every registration and calibration commit.
@@ -68,6 +68,7 @@ The main analysis ran at commit `a9ae39b4f14fe8b8199fe95513db65f563dfd623`. The 
 | `docs/amendments.md` | Every change to the protocol, with its date and reason |
 | `docs/main_set_results.md` | The results |
 | `docs/proposal_v2.pdf` | The research proposal |
+| `docs/thesis_fact_sheets/` | Where each number and statement of the author's MSc thesis on this study comes from |
 | `docs/freeze_provenance.md` | What was fixed before the outcome data could be seen, and the limits of that record |
 | `docs/commitment_registry.yaml` | Each commitment of the protocol and the code that carries it out |
 | `docs/commit_map.tsv` | The hash each commit had before 2026-12-15 (see History) |
