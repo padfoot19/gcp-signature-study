@@ -10,6 +10,7 @@ These sheets say where the numbers of the thesis come from, and its statements a
 | `ch4_methods.md` | Chapter 4 |
 | `ch5_validation.md` | Chapter 5 and Appendix F |
 | `ch6_results.md` | Chapter 6 and Appendix E |
+| `posthoc_years_plan.md`, `posthoc_years_result.md` | the plan and the result of the analysis without the years 2008 to 2011 (Appendix E.5) |
 | `ch7_discussion.md` | Chapter 7 and the Summary |
 | `appendices.md` | Appendices A to D |
 | `references.md` | the bibliography, and Chapter 2's statements checked against their sources |
@@ -36,7 +37,7 @@ Other paths are relative to this repository. Each sheet names the commit at whic
 | `posthoc_2026-12-29/...` | `posthoc_2026-12-29.zip`, in the same record, from its fourth version on |
 | `event_set.json` and the other verdict files | the Zenodo record https://doi.org/10.5281/zenodo.25566880 |
 
-Whatever is under `posthoc/` or `posthoc_2026-12-29/` was computed after the results of the main set had been read. It is not registered, and it is not evidence for or against the hypothesis.
+Whatever is under `posthoc/` or `posthoc_2026-12-29/`, or in the two `posthoc_years` files, was computed after the results of the main set had been read. It is not registered, and it is not evidence for or against the hypothesis.
 
 ## Two words used throughout
 

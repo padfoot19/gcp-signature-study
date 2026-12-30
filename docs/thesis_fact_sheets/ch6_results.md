@@ -55,7 +55,7 @@ None of these decides anything, and none is evidence for the hypothesis.
 | 6.7 | Table 6.9: each reading without these trials | `posthoc_2026-12-29/readings.txt`: the registered table and outcome program on the arm's zones. Its control: the registered zones give the record's verdict and outcomes |
 | 6.7, 6.9 | Figure 6.2 and Figure 6.4 | the registered records and arms; `archive_cleaning/primary_clean_record.json` (the years); `posthoc/which_half.json` (the spreads) |
 
-## Section 6.9 and Appendix E.4, made after the results were known
+## Section 6.9 and Appendices E.4 and E.5, made after the results were known
 
 | Statement | Source |
 |---|---|
@@ -65,6 +65,7 @@ None of these decides anything, and none is evidence for the hypothesis.
 | In simulations, 22 of 400 sets reached a positive verdict, and 14 of those failed on the same rule | P6 2026-12-14, readings R2 and R5 |
 | A result that fails Test D is a fragile signal | PR §7.2 |
 | Figure 6.5, four cases traced through the outcome tree | the registered program (`src/gcpsig/supervised/outcome.py`) on each case. Case 1: `records/phase3_record.json` and `records/lock_in_demotions.json`. Case 2: the zones of Table 6.9. Case 3: as case 2, with no demotion by the network test's control. Case 4: `posthoc/posthoc_checks.json`, `reading`, `test_d` and `gate` |
+| E.5 with Table E.6, and the last sentence of Figure 6.4's caption: the analysis without the years 2008 to 2011 | `posthoc_years_result.md`, whose plan, written before any of its values was computed, is `posthoc_years_plan.md`. The columns for 2000 to 2015: `records/phase3_record.json`, `records/phase4_anomaly_scan.json`, `records/phase4_arm_oob.json`, `records/phase5_record.json`, `posthoc/posthoc_checks.json` and, for the central reading, `pairs.json` of `posthoc_2026-12-29/` |
 | The gate is passed; the largest losses are 27%, for egg 1022 and for the year 2001 | `posthoc/posthoc_checks.json`, `gate`: 4.76 and 4.77 × 10⁻⁶ of 6.50 × 10⁻⁶. Its control: 29 registered removals recomputed, no difference |
 
 ## The thesis's own judgement, and not the protocol's
