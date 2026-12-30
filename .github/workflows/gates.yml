@@ -64,6 +64,13 @@ env:
   # docs/environments/cluster-atlas-gcpsig-env.md, 2026-08-24, has the measurement.
   NPY_DISABLE_CPU_FEATURES: "X86_V4 AVX512_ICL AVX512_SPR"
 
+  # One thread, as every job file of the main run sets. The many-process code gives its helpers
+  # one thread each and stops the run if a helper's statistic is not the parent's to the last bit;
+  # a parent that splits its sums over several threads differs in about the 15th digit. Four tests
+  # failed so on the runner's default (run 52724427132, 2026-12-30).
+  OMP_NUM_THREADS: "1"
+  OPENBLAS_NUM_THREADS: "1"
+
 jobs:
   gates:
     name: gates (python 3.11)
@@ -166,8 +173,13 @@ jobs:
       - name: Install the pinned environment
         run: uv sync --locked --extra dev
 
+      # A passed test's temporary folder is deleted at once. pytest keeps every one until the run
+      # ends, and the calibration runners' tests leave 29 GB between them: the runner's disk filled
+      # and the job's log was lost (run 52724427132, 2026-12-30).
       - name: test suite part
-        run: uv run --no-sync pytest -q -m "not network" ${{ matrix.part.paths }}
+        run: >-
+          uv run --no-sync pytest -q -m "not network"
+          -o tmp_path_retention_policy=failed ${{ matrix.part.paths }}
 
   # The check CLAUDE.md's "Library hierarchy" promises: pySigLib as an optional cross-check
   # on iisignature, iisignature the reference where they disagree. Its own job because the

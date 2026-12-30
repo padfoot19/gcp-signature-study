@@ -83,10 +83,13 @@ Python 3.11 or 3.12 on Linux, and [uv](https://docs.astral.sh/uv/):
 
 ```bash
 uv sync --locked --extra dev
+export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1
 uv run pytest -m "not network"
 ```
 
-The full suite is large. To try one part, name a folder, for example `uv run pytest tests/paths`.
+Set one thread, as the second line does and as the main run did: with several, sums differ in about the
+15th digit, and four tests that compare every digit can fail. The full suite is large, and it leaves about
+30 GB of temporary files unless `-o tmp_path_retention_policy=failed` is added. To try one part, name a folder, for example `uv run pytest tests/paths`.
 
 ## Checking the result
 
