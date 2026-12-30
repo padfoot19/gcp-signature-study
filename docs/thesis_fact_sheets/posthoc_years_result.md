@@ -22,6 +22,9 @@ Zones, 12 years: Test A indeterminate, Test B indeterminate, Test C clean null; 
 under its floor; gate not applicable. Test D's four deciding moves: 0.052, 0.038, 0.171, 0.0010 (two of four under 0.05; all four needed).
 0.0012 is the smallest p the scan can give (1 of 835, when the true calendar ranks first under both of its rules), 0.0024 the smallest
 when it ranks first under only one, as here (corrected 2026-12-30: this line called 0.0024 the smallest the two rules together can give).
+The scan's three other registered event sets on the 12 years, p (full / central), from `phase4_posthoc.json`: all accepted events
+0.0072 (0.0036 / 0.875); without those of 20 to 22 September 0.0048 (0.0024 / 0.874); GCP's acceptance column ignored
+0.0024 (0.0012 / 0.854).
 
 Read as the plan says: Test A is indeterminate, which is what an evenly spread effect on fewer events would give (about 0.1 was
 expected) and what chance would give too.
