@@ -20,7 +20,8 @@ Run 2026-12-30 on Vanda (jobs 1870556, 57, 76 to 81, 90), read 14:50 the same da
 
 Zones, 12 years: Test A indeterminate, Test B indeterminate, Test C clean null; verdict inconclusive; network test marginal and
 under its floor; gate not applicable. Test D's four deciding moves: 0.052, 0.038, 0.171, 0.0010 (two of four under 0.05; all four needed).
-0.0012 is the smallest p the scan's full rule can give (1 of 835), 0.0024 the smallest its two rules together can.
+0.0012 is the smallest p the scan can give (1 of 835, when the true calendar ranks first under both of its rules), 0.0024 the smallest
+when it ranks first under only one, as here (corrected 2026-12-30: this line called 0.0024 the smallest the two rules together can give).
 
 Read as the plan says: Test A is indeterminate, which is what an evenly spread effect on fewer events would give (about 0.1 was
 expected) and what chance would give too.
