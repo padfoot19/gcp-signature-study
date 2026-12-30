@@ -9,7 +9,10 @@ the frozen epochs: each contrast's (``prepare_phase3``), each of Test D's pertur
 - **the call sites, enumerated from the source** (``ast``): every call of ``match_contrast`` and
   ``match_window`` under ``src/gcpsig/supervised/phase3/`` passes ``epochs=``, and every call of
   ``run_headline_test_d`` and ``central_gate`` passes ``era_epochs=``. A new call site that drops
-  them fails here. The positive control: the enumeration finds the five call sites the build has.
+  them fails here. The positive control: the enumeration finds the eight call sites the build has.
+  Three of them are in ``many_core.py`` (added 2026-12-26), which stands in for
+  ``run_headline_test_d`` when a run uses many processes. Each hands on every keyword its own
+  caller gave, as ``**options`` and nothing beside it, so the epochs go through with the rest.
 """
 
 from __future__ import annotations
@@ -99,7 +102,8 @@ def test_test_d_hands_each_perturbation_s_match_the_epochs(
 
 def _calls() -> list[tuple[str, str, dict[str, str]]]:
     """Each call under phase3/: its file, its callee, and each keyword with the name it passes
-    (``""`` where the value is not a plain name, so ``epochs=None`` does not pass)."""
+    (``""`` where the value is not a plain name, so ``epochs=None`` does not pass). Keywords handed
+    on whole, as ``**options``, are under ``"**"``."""
     found = []
     for path in sorted(_SRC.glob("*.py")):
         for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
@@ -107,9 +111,8 @@ def _calls() -> list[tuple[str, str, dict[str, str]]]:
                 func = node.func
                 name = func.id if isinstance(func, ast.Name) else getattr(func, "attr", "")
                 keywords = {
-                    k.arg: k.value.id if isinstance(k.value, ast.Name) else ""
+                    k.arg or "**": k.value.id if isinstance(k.value, ast.Name) else ""
                     for k in node.keywords
-                    if k.arg is not None
                 }
                 found.append((path.name, name, keywords))
     return found
@@ -131,8 +134,15 @@ def test_every_call_site_passes_the_epochs() -> None:
         ("driver.py", "match_contrast"),
         ("driver.py", "run_headline_test_d"),
         ("gate.py", "match_contrast"),
+        ("many_core.py", "run_headline_test_d"),
+        ("many_core.py", "run_headline_test_d"),
+        ("many_core.py", "run_headline_test_d"),
         ("run.py", "match_window"),
     ]
     # Each passes the run's epochs by name: a dropped keyword, or one given another value
-    # (``epochs=None``), fails.
-    assert [(f, n) for f, n, k in sites if k.get(CARRIERS[n]) != "era_epochs"] == []
+    # (``epochs=None``), fails. The stand-ins hand on their caller's keywords and add none.
+    assert [
+        (f, n)
+        for f, n, k in sites
+        if (k != {"**": "options"} if f == "many_core.py" else k.get(CARRIERS[n]) != "era_epochs")
+    ] == []
